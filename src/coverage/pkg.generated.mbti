@@ -1,0 +1,52 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-fuzz/coverage"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const BEGIN_MARKER : String = "----- BEGIN MOONBIT COVERAGE -----"
+
+pub const DEFAULT_MAX_DUMP_BYTES : Int32 = 8388608
+
+pub const END_MARKER : String = "----- END MOONBIT COVERAGE -----"
+
+pub fn parse_dump(String, max_bytes? : Int32) -> Map[String, Array[Int32]] raise CoverageError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CoverageError {
+  DumpTooLarge(Int32, Int32)
+  InvalidDelimiters(String)
+  InvalidJson(String)
+  InvalidCounter(String)
+  PackageNotFound(String)
+  LayoutChanged(String)
+  ResetFailed(String)
+}
+
+// Types and methods
+#derive(@debug.Debug)
+pub struct CoverageSession {
+  package_name : String
+  baseline_layout : Map[String, Array[Int32]]
+  selected_ids : Array[String]
+  offsets : Map[String, Int32]
+  total_probes : Int32
+}
+pub fn CoverageSession::collect(Self, String, String) -> Array[ProbeFeature] raise CoverageError
+pub fn CoverageSession::collect_feature_ids(Self, String, String) -> Array[Int32] raise CoverageError
+pub fn CoverageSession::init(String, String, String) -> Self raise CoverageError
+pub fn CoverageSession::package_name(Self) -> String
+pub fn CoverageSession::total_probes(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ProbeFeature {
+  counter_id : String
+  index : Int32
+}
+
+// Type aliases
+
+// Traits

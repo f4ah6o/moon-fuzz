@@ -1,0 +1,74 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-fuzz/gen"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn[T] array_of(Gen[T], max_len? : Int32) -> Gen[Array[T]]
+
+pub fn ascii_string(max_len? : Int32) -> Gen[String]
+
+pub fn bytes_of(max_len? : Int32) -> Gen[Bytes]
+
+pub fn[T : Arbitrary] from_arbitrary() -> Gen[T]
+
+pub fn int_range(Int32, Int32) -> Gen[Int32]
+
+pub fn[T] one_of(Array[T]) -> Gen[T]
+
+pub fn[T] option_of(Gen[T]) -> Gen[T?]
+
+pub fn[A, B] pair(Gen[A], Gen[B]) -> Gen[(A, B)]
+
+pub fn[T] pure(T) -> Gen[T]
+
+// Errors
+
+// Types and methods
+pub struct Gen[T] {
+  decode_fn : (Unstructured) -> T
+}
+pub fn[T] Gen::decode(Self[T], Unstructured) -> T
+pub fn[T, U] Gen::flat_map(Self[T], (T) -> Self[U]) -> Self[U]
+pub fn[T, U] Gen::map(Self[T], (T) -> U) -> Self[U]
+pub fn[T] Gen::new((Unstructured) -> T) -> Self[T]
+pub fn[T] Gen::run(Self[T], Bytes) -> T
+
+#derive(@debug.Debug)
+pub struct Unstructured {
+  data : Bytes
+  mut pos : Int32
+}
+pub fn Unstructured::choose_index(Self, Int32) -> Int32
+pub fn Unstructured::int_in_range(Self, Int32, Int32) -> Int32
+pub fn Unstructured::is_empty(Self) -> Bool
+pub fn Unstructured::new(Bytes) -> Self
+pub fn Unstructured::next_ascii_string(Self, max_len? : Int32) -> String
+pub fn Unstructured::next_bool(Self) -> Bool
+pub fn Unstructured::next_byte(Self) -> Byte
+pub fn Unstructured::next_bytes(Self, max_len? : Int32) -> Bytes
+pub fn Unstructured::next_int(Self) -> Int32
+pub fn Unstructured::next_int64(Self) -> Int64
+pub fn Unstructured::next_u64(Self) -> UInt64
+pub fn Unstructured::next_uint(Self) -> UInt32
+pub fn Unstructured::remaining_len(Self) -> Int32
+
+// Type aliases
+
+// Traits
+pub(open) trait Arbitrary {
+  fn arbitrary(Unstructured) -> Self
+}
+pub impl Arbitrary for Bool
+pub impl Arbitrary for Byte
+pub impl Arbitrary for Int32
+pub impl Arbitrary for Int64
+pub impl Arbitrary for UInt32
+pub impl Arbitrary for UInt64
+pub impl Arbitrary for String
+pub impl[T : Arbitrary] Arbitrary for T?
+pub impl Arbitrary for Bytes
+pub impl[T : Arbitrary] Arbitrary for Array[T]
+pub impl[A : Arbitrary, B : Arbitrary] Arbitrary for (A, B)
