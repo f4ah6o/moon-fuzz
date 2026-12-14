@@ -1,0 +1,11 @@
+import {
+  "f4ah6o/moon-fuzz/corpus",
+  "f4ah6o/moon-fuzz/hash",
+  "f4ah6o/moon-fuzz/mutator",
+  "f4ah6o/moon-fuzz/rng",
+  "f4ah6o/moon-fuzz/shrink",
+}
+
+import {
+  "f4ah6o/moon-fuzz" @fuzz,
+} for "test"
