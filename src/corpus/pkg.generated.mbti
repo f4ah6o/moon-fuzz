@@ -1,0 +1,50 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-fuzz/corpus"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CorpusError {
+  InvalidConfig(String)
+  InputTooLarge(Int32, Int32)
+  CorruptEntry(String, String)
+  InvalidEntryId(String)
+}
+
+// Types and methods
+#derive(@debug.Debug)
+pub struct Corpus {
+  max_input_len : Int32
+  entries : Map[String, Bytes]
+}
+pub fn Corpus::entries_sorted(Self) -> Array[CorpusEntry]
+pub fn Corpus::get(Self, String) -> Bytes?
+pub fn Corpus::insert(Self, Bytes) -> (String, Bool) raise CorpusError
+pub fn Corpus::insert_verified(Self, String, Bytes) -> Bool raise CorpusError
+pub fn Corpus::is_empty(Self) -> Bool
+pub fn Corpus::len(Self) -> Int32
+pub fn Corpus::max_input_len(Self) -> Int32
+pub fn Corpus::new(max_input_len? : Int32) -> Self raise CorpusError
+
+#derive(Eq, @debug.Debug)
+pub struct CorpusEntry {
+  id : String
+  data : Bytes
+}
+
+#derive(@debug.Debug)
+pub struct CoverageTracker {
+  seen : Map[Int32, Bool]
+}
+pub fn CoverageTracker::new() -> Self
+pub fn CoverageTracker::record(Self, Array[Int32]) -> Bool
+pub fn CoverageTracker::unique_count(Self) -> Int32
+
+// Type aliases
+
+// Traits

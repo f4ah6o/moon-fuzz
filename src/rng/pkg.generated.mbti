@@ -1,0 +1,26 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-fuzz/rng"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const ALGORITHM_VERSION : Int32 = 1
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Rng {
+  mut state : UInt64
+}
+pub fn Rng::new(UInt64) -> Self
+pub fn Rng::next_bool(Self) -> Bool
+pub fn Rng::next_byte(Self) -> Byte
+pub fn Rng::next_int_bound(Self, Int32) -> Int32
+pub fn Rng::next_u64(Self) -> UInt64
+
+// Type aliases
+
+// Traits

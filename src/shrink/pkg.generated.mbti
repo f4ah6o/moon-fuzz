@@ -1,0 +1,24 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-fuzz/shrink"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn shrink(Bytes, (Bytes) -> Bool, max_steps? : Int32) -> ShrinkResult
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct ShrinkResult {
+  original : Bytes
+  minimized : Bytes
+  steps : Int32
+  improved : Bool
+}
+
+// Type aliases
+
+// Traits

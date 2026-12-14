@@ -1,0 +1,58 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-fuzz/mutator"
+
+import {
+  "f4ah6o/moon-fuzz/rng",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MUTATOR_VERSION : Int32 = 1
+
+pub fn apply_bit_flip(Bytes, Int32, Int32) -> Bytes
+
+pub fn apply_byte_delete(Bytes, Int32) -> Bytes
+
+pub fn apply_byte_insert(Bytes, Int32, Byte) -> Bytes
+
+pub fn apply_byte_replace(Bytes, Int32, Byte) -> Bytes
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror MutatorError {
+  InvalidConfig(String)
+  InputTooLarge(Int32, Int32)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum MutationOp {
+  BitFlip
+  ByteReplace
+  ByteInsert
+  ByteDelete
+}
+
+#derive(@debug.Debug)
+pub struct Mutator {
+  config : MutatorConfig
+  rng : @rng.Rng
+  mut generated : Int32
+}
+pub fn Mutator::config(Self) -> MutatorConfig
+pub fn Mutator::generated_count(Self) -> Int32
+pub fn Mutator::mutate_havoc(Self, Bytes, max_steps? : Int32) -> Bytes? raise MutatorError
+pub fn Mutator::mutate_once(Self, Bytes) -> Bytes? raise MutatorError
+pub fn Mutator::new(MutatorConfig) -> Self raise MutatorError
+
+#derive(Eq, @debug.Debug)
+pub struct MutatorConfig {
+  seed : UInt64
+  max_input_len : Int32
+  max_candidates : Int32
+}
+pub fn MutatorConfig::new(seed? : UInt64, max_input_len? : Int32, max_candidates? : Int32) -> Self
+
+// Type aliases
+
+// Traits

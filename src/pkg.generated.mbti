@@ -1,0 +1,65 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-fuzz"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn bytes_to_hex(Bytes) -> String
+
+pub fn fuzz((Bytes) -> FuzzVerdict, seeds? : Array[Bytes], config? : FuzzConfig) -> FuzzReport
+
+pub fn fuzz_with_feedback((Bytes) -> (FuzzVerdict, Array[Int32]), seeds? : Array[Bytes], config? : FuzzConfig) -> FuzzReport
+
+pub fn hex_to_bytes(String) -> Bytes?
+
+pub fn replay((Bytes) -> FuzzVerdict, Bytes) -> FuzzVerdict
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct FuzzConfig {
+  seed : UInt64
+  max_iterations : Int32
+  max_input_len : Int32
+  max_mutations_per_step : Int32
+  shrink_budget : Int32
+}
+pub fn FuzzConfig::new(seed? : UInt64, max_iterations? : Int32, max_input_len? : Int32, max_mutations_per_step? : Int32, shrink_budget? : Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct FuzzFinding {
+  original_input : Bytes
+  minimized_input : Bytes
+  iteration : Int32
+  seed : UInt64
+  reason : String
+  input_sha256 : String
+  minimized_sha256 : String
+  shrink_steps : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct FuzzReport {
+  iterations : Int32
+  passes : Int32
+  rejects : Int32
+  corpus_size : Int32
+  unique_features : Int32
+  finding : FuzzFinding?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FuzzVerdict {
+  Pass
+  Reject
+  Fail(String)
+}
+pub fn FuzzVerdict::from_bridge_code(Int32) -> Self?
+pub fn FuzzVerdict::to_bridge_code(Self) -> Int32
+
+// Type aliases
+
+// Traits
