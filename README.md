@@ -50,8 +50,6 @@ automatically promoted to the deduplicated corpus, and discovered failures are
 shrunk while preserving both `original_input` and `minimized_input` with their
 SHA-256 digests.
 
----
-
 ## P0 Node.js Runner & Experimental JS Coverage
 
 The `poc/` directory retains the early P0 experiment that runs one supplied
@@ -110,7 +108,8 @@ node poc/cli.mjs run --module examples/moonbit/_build/js/debug/build/target/targ
 ```sh
 cd examples/moonbit
 moon build --target js --enable-coverage
-cd ../..\nnode poc/cli.mjs run --module examples/moonbit/_build/js/debug/build/driver/driver.js --input /tmp/moon-fuzz-input --guidance coverage --coverage-package f4ah6o/moon-fuzz-p0-example/target
+cd ../..
+node poc/cli.mjs run --module examples/moonbit/_build/js/debug/build/driver/driver.js --input /tmp/moon-fuzz-input --guidance coverage --coverage-package f4ah6o/moon-fuzz-p0-example/target
 ```
 
 ### P0 Tests
