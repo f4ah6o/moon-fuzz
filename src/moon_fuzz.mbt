@@ -316,3 +316,105 @@ pub fn fuzz(
     config=config,
   )
 }
+
+///|
+/// Runs a structured fuzzing campaign by decoding each mutated byte input with
+/// `generator` into a typed value `T` before invoking `target`.
+/// Findings preserve both raw and shrunk byte witnesses decodable via `generator.run(...)`.
+pub fn[T] fuzz_typed(
+  generator : @gen.Gen[T],
+  target : (T) -> FuzzVerdict,
+  seeds~ : Array[Bytes] = [b""],
+  config~ : FuzzConfig = FuzzConfig::new(),
+) -> FuzzReport {
+  fuzz(fn(bytes) { target(generator.run(bytes)) }, seeds=seeds, config=config)
+}
+
+///|
+/// Runs a coverage-guided structured fuzzing campaign with `generator`.
+pub fn[T] fuzz_typed_with_feedback(
+  generator : @gen.Gen[T],
+  target : (T) -> (FuzzVerdict, Array[Int]),
+  seeds~ : Array[Bytes] = [b""],
+  config~ : FuzzConfig = FuzzConfig::new(),
+) -> FuzzReport {
+  fuzz_with_feedback(
+    fn(bytes) { target(generator.run(bytes)) },
+    seeds=seeds,
+    config=config,
+  )
+}
+
+///|
+/// Runs a structured fuzzing campaign for any type `T` implementing `@gen.Arbitrary`.
+pub fn[T : @gen.Arbitrary] fuzz_arbitrary(
+  target : (T) -> FuzzVerdict,
+  seeds~ : Array[Bytes] = [b""],
+  config~ : FuzzConfig = FuzzConfig::new(),
+) -> FuzzReport {
+  fuzz_typed(@gen.from_arbitrary(), target, seeds=seeds, config=config)
+}
+
+///|
+/// Runs a coverage-guided fuzzing campaign driven directly by MoonBit
+/// `@coverage.end()` probe dumps returned by `read_dump`.
+///
+/// Fails closed with `@coverage.CoverageError` if instrumentation is missing,
+/// delimiters/JSON are malformed, layouts drift, or counters fail to reset.
+/// Findings are always preserved and shrunk independently of coverage collection.
+pub fn fuzz_with_coverage_dumps(
+  target : (Bytes) -> FuzzVerdict,
+  read_dump : () -> String,
+  package_name : String,
+  seeds~ : Array[Bytes] = [b""],
+  config~ : FuzzConfig = FuzzConfig::new(),
+) -> FuzzReport raise @coverage.CoverageError {
+  let init_dump = read_dump()
+  let reset_dump = read_dump()
+  let session = @coverage.CoverageSession::init(
+    package_name, init_dump, reset_dump,
+  )
+  let mut pending_err : @coverage.CoverageError? = None
+  let report = fuzz_with_feedback(
+    fn(bytes) {
+      match pending_err {
+        Some(_) => (Reject, [])
+        None => {
+          let verdict = target(bytes)
+          match verdict {
+            Fail(_) => {
+              // Drain counters so the session stays clean, but never lose a finding
+              try {
+                let _ = session.collect_feature_ids(read_dump(), read_dump())
+              } catch {
+                _ => ()
+              }
+              (verdict, [])
+            }
+            _ => {
+              let features = try {
+                session.collect_feature_ids(read_dump(), read_dump())
+              } catch {
+                err => {
+                  pending_err = Some(err)
+                  return (Reject, [])
+                }
+              }
+              (verdict, features)
+            }
+          }
+        }
+      }
+    },
+    seeds=seeds,
+    config=config,
+  )
+  match report.finding {
+    Some(_) => report
+    None =>
+      match pending_err {
+        Some(err) => raise err
+        None => report
+      }
+  }
+}

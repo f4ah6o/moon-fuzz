@@ -1,5 +1,7 @@
 import {
   "f4ah6o/moon-fuzz/corpus",
+  "f4ah6o/moon-fuzz/coverage",
+  "f4ah6o/moon-fuzz/gen",
   "f4ah6o/moon-fuzz/hash",
   "f4ah6o/moon-fuzz/mutator",
   "f4ah6o/moon-fuzz/rng",
