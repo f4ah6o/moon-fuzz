@@ -2,6 +2,8 @@
 package "f4ah6o/moon-fuzz"
 
 import {
+  "f4ah6o/moon-fuzz/coverage",
+  "f4ah6o/moon-fuzz/gen",
   "moonbitlang/core/debug",
 }
 
@@ -9,6 +11,14 @@ import {
 pub fn bytes_to_hex(Bytes) -> String
 
 pub fn fuzz((Bytes) -> FuzzVerdict, seeds? : Array[Bytes], config? : FuzzConfig) -> FuzzReport
+
+pub fn[T : @gen.Arbitrary] fuzz_arbitrary((T) -> FuzzVerdict, seeds? : Array[Bytes], config? : FuzzConfig) -> FuzzReport
+
+pub fn[T] fuzz_typed(@gen.Gen[T], (T) -> FuzzVerdict, seeds? : Array[Bytes], config? : FuzzConfig) -> FuzzReport
+
+pub fn[T] fuzz_typed_with_feedback(@gen.Gen[T], (T) -> (FuzzVerdict, Array[Int32]), seeds? : Array[Bytes], config? : FuzzConfig) -> FuzzReport
+
+pub fn fuzz_with_coverage_dumps((Bytes) -> FuzzVerdict, () -> String, String, seeds? : Array[Bytes], config? : FuzzConfig) -> FuzzReport raise @coverage.CoverageError
 
 pub fn fuzz_with_feedback((Bytes) -> (FuzzVerdict, Array[Int32]), seeds? : Array[Bytes], config? : FuzzConfig) -> FuzzReport
 

@@ -53,4 +53,26 @@ fn main {
     }
     None => println("  finding: none")
   }
+  // Structured generator demo
+  let pair_gen = @gen.pair(@gen.int_range(0, 100), @gen.int_range(0, 100))
+  let typed_report = @fuzz.fuzz_typed(
+    pair_gen,
+    fn(p) {
+      if p.0 + p.1 > 150 {
+        Fail("pair sum > 150")
+      } else {
+        Pass
+      }
+    },
+    config=@fuzz.FuzzConfig::new(seed=20261214UL, max_iterations=1000),
+  )
+  match typed_report.finding {
+    Some(f) => {
+      let witness = pair_gen.run(f.minimized_input)
+      println(
+        "  structured_finding: \{f.reason}, witness=(\{witness.0}, \{witness.1}), bytes=\{@fuzz.bytes_to_hex(f.minimized_input)}",
+      )
+    }
+    None => println("  structured_finding: none")
+  }
 }

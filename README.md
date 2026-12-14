@@ -10,13 +10,15 @@ MoonBit fuzzer that runs on `wasm-gc`, `wasm`, and `js` targets:
 
 | Package | Responsibility |
 | --- | --- |
-| `f4ah6o/moon-fuzz` | Public SDK (`FuzzVerdict`, `FuzzConfig`, `FuzzFinding`, `FuzzReport`, `fuzz`, `fuzz_with_feedback`, `replay`, hex helpers) |
+| `f4ah6o/moon-fuzz` | Public SDK (`FuzzVerdict`, `FuzzConfig`, `FuzzFinding`, `FuzzReport`, `fuzz`, `fuzz_with_feedback`, `fuzz_typed`, `fuzz_typed_with_feedback`, `fuzz_arbitrary`, `fuzz_with_coverage_dumps`, `replay`, hex helpers) |
 | `f4ah6o/moon-fuzz/rng` | Versioned deterministic 64-bit SplitMix64 PRNG (`ALGORITHM_VERSION = 1`) |
 | `f4ah6o/moon-fuzz/hash` | Pure MoonBit SHA-256 (`sha256`, `sha256_hex`) |
 | `f4ah6o/moon-fuzz/mutator` | Deterministic byte-level mutator (`MUTATOR_VERSION = 1`: `BitFlip`, `ByteReplace`, `ByteInsert`, `ByteDelete`, plus stacked havoc mutations) |
 | `f4ah6o/moon-fuzz/corpus` | Content-addressed byte corpus (SHA-256 deduplication, integrity verification, deterministic sorted listing) and `CoverageTracker` |
 | `f4ah6o/moon-fuzz/shrink` | Deterministic delta-debugging and byte-simplification shrinker preserving the original witness |
-| `f4ah6o/moon-fuzz/cmd/main` | Executable demo running a coverage-guided campaign against the `42 00 ff 2a` target |
+| `f4ah6o/moon-fuzz/gen` | Structured generators (`Unstructured`, `Arbitrary` trait, `Gen[T]` combinators: `map`, `flat_map`, `int_range`, `one_of`, `array_of`, `ascii_string`, `bytes_of`, `option_of`, `pair`) |
+| `f4ah6o/moon-fuzz/coverage` | Pure MoonBit `@coverage.end()` dump parser (`parse_dump`) and stateful `CoverageSession` enforcing exact package selection, layout stability, and zero-reset checks |
+| `f4ah6o/moon-fuzz/cmd/main` | Executable demo running coverage-guided and structured fuzzing campaigns |
 
 ### Quick start (Pure MoonBit)
 
@@ -31,6 +33,7 @@ moon run src/cmd/main
 Example usage inside a MoonBit package:
 
 ```moonbit
+// Raw byte fuzzing
 let report = @fuzz.fuzz(
   fn(input : Bytes) -> @fuzz.FuzzVerdict {
     if input.length() > 0 && input[0] == b'!' {
@@ -42,13 +45,21 @@ let report = @fuzz.fuzz(
   seeds=[b"hello"],
   config=@fuzz.FuzzConfig::new(seed=2026UL, max_iterations=1000),
 )
+
+// Structured fuzzing with Gen[T] combinators
+let pair_gen = @gen.pair(@gen.int_range(0, 100), @gen.int_range(0, 100))
+let typed_report = @fuzz.fuzz_typed(
+  pair_gen,
+  fn(p) { if p.0 + p.1 > 150 { Fail("sum > 150") } else { Pass } },
+)
 ```
 
-For coverage-guided exploration, pass a target returning `(FuzzVerdict, Array[Int])`
-to `@fuzz.fuzz_with_feedback`; inputs discovering novel feature IDs are
-automatically promoted to the deduplicated corpus, and discovered failures are
-shrunk while preserving both `original_input` and `minimized_input` with their
-SHA-256 digests.
+For coverage-guided exploration, pass either `(FuzzVerdict, Array[Int])` to
+`@fuzz.fuzz_with_feedback`, or connect real `@coverage.end()` dumps directly via
+`@fuzz.fuzz_with_coverage_dumps(target, read_dump, package_name)`. Inputs
+discovering novel feature IDs are automatically promoted to the deduplicated
+corpus, and discovered failures are shrunk while preserving both
+`original_input` and `minimized_input` with their SHA-256 digests.
 
 ## P0 Node.js Runner & Experimental JS Coverage
 
