@@ -170,3 +170,60 @@ test "fuzz_with_coverage_dumps drives campaign from @coverage.end() format" {
     None => abort("expected finding from coverage-dump campaign")
   }
 }
+
+///|
+test "legacy API golden regression: deterministic RNG, iterations, and shrinking" {
+  let target = fn(input : Bytes) -> (@fuzz.FuzzVerdict, Array[Int]) {
+    let features : Array[Int] = [0]
+    if input.length() >= 1 && input[0] == b'R' {
+      return (Reject, features)
+    }
+    if input.length() >= 1 && input[0] == b'\x42' {
+      features.push(1)
+      if input.length() >= 2 && input[1] == b'\x00' {
+        features.push(2)
+        if input.length() >= 3 && input[2] == b'\xff' {
+          features.push(3)
+          if input.length() >= 4 && input[3] == b'\x2a' {
+            features.push(4)
+            return (Fail("reached 42 00 ff 2a"), features)
+          }
+        }
+      }
+    }
+    (Pass, features)
+  }
+  let report = @fuzz.fuzz_with_feedback(
+    target,
+    seeds=[b""],
+    config=@fuzz.FuzzConfig::new(
+      seed=20261214UL,
+      max_iterations=20000,
+      max_input_len=12,
+      max_mutations_per_step=2,
+      shrink_budget=256,
+    ),
+  )
+  assert_eq(report.iterations, 9090)
+  assert_eq(report.passes, 8974)
+  assert_eq(report.rejects, 115)
+  assert_eq(report.corpus_size, 4)
+  assert_eq(report.unique_features, 5)
+  match report.finding {
+    Some(f) => {
+      assert_eq(f.reason, "reached 42 00 ff 2a")
+      assert_eq(@fuzz.bytes_to_hex(f.original_input), "4200ff2a")
+      assert_eq(@fuzz.bytes_to_hex(f.minimized_input), "4200ff2a")
+      assert_eq(
+        f.input_sha256,
+        "c871aaabe8103f9c46b4cbc6acbde353bbdb3ef691f173e1c72c089d518edd2d",
+      )
+      assert_eq(
+        f.minimized_sha256,
+        "c871aaabe8103f9c46b4cbc6acbde353bbdb3ef691f173e1c72c089d518edd2d",
+      )
+      assert_eq(f.shrink_steps, 31)
+    }
+    None => abort("expected golden finding")
+  }
+}

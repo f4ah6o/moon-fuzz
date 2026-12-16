@@ -418,3 +418,27 @@ pub fn fuzz_with_coverage_dumps(
       }
   }
 }
+
+///|
+/// Runs a synchronous differential fuzzing campaign using the unified
+/// `f4ah6o/moon-fuzz/campaign` state machine and `f4ah6o/moon-fuzz/compare`
+/// judgment table.
+pub fn[T] differential(
+  generate : (Bytes) -> T?,
+  reference : (T) -> @compare.EvalOutcome,
+  candidate : (T) -> @compare.EvalOutcome,
+  property_id : String,
+  seeds~ : Array[Bytes] = [b""],
+  comparator~ : @compare.Comparator = @compare.exact_v1(),
+  options~ : @campaign.Options = @campaign.Options::new(),
+) -> @campaign.DifferentialSummary raise @campaign.CampaignError {
+  @campaign.differential(
+    generate,
+    reference,
+    candidate,
+    property_id,
+    seeds=seeds,
+    comparator=comparator,
+    options=options,
+  )
+}

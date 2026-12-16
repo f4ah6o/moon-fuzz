@@ -1,0 +1,26 @@
+import {
+  "f4ah6o/moon-fuzz/campaign",
+  "f4ah6o/moon-fuzz/compare",
+  "f4ah6o/moon-fuzz/hash",
+  "moonbitlang/core/json",
+}
+
+options(
+  link: {
+    "js": {
+      "exports": [
+        "campaign_new",
+        "campaign_next",
+        "campaign_submit",
+        "campaign_snapshot",
+        "campaign_restore",
+        "campaign_summary",
+        "campaign_drop",
+        "compare_outcomes_json",
+        "finding_id_json",
+        "sha256_hex_from_hex",
+      ],
+      "format": "esm",
+    },
+  },
+)
