@@ -16,9 +16,35 @@ pub fn campaign_submit(Int32, Int32, String) -> String
 
 pub fn campaign_summary(Int32) -> String
 
+pub fn comparator_digest_json(String) -> String
+
 pub fn compare_outcomes_json(String, String) -> String
 
+pub fn compare_outcomes_with_config_json(String, String, String) -> String
+
+pub fn expr_mutate_json(String, String) -> String
+
+pub fn expr_parse_eval_json(String) -> String
+
+pub fn expr_shrink_candidates_json(String) -> String
+
 pub fn finding_id_json(String) -> String
+
+pub fn generate_wire_json(String, String) -> String
+
+pub fn multi_campaign_drop(Int32) -> String
+
+pub fn multi_campaign_new(String) -> String
+
+pub fn multi_campaign_next(Int32) -> String
+
+pub fn multi_campaign_restore(String, String) -> String
+
+pub fn multi_campaign_snapshot(Int32) -> String
+
+pub fn multi_campaign_submit(Int32, Int32, String) -> String
+
+pub fn multi_campaign_summary(Int32) -> String
 
 pub fn sha256_hex_from_hex(String) -> String
 

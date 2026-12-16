@@ -722,6 +722,15 @@ fn parse_typed_value(obj : Map[String, Json]) -> @compare.Value? {
         Some(Number(n, ..)) => Some(Float(n))
         _ => None
       }
+    "f64_bits" =>
+      match obj.get("value") {
+        Some(String(hex)) =>
+          match parse_u64_hex16(hex) {
+            Some(bits) => Some(Float(bits.reinterpret_as_double()))
+            None => None
+          }
+        _ => None
+      }
     "str" =>
       match obj.get("value") {
         Some(String(s)) => Some(Str(s))
