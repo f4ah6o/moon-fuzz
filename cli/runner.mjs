@@ -1,12 +1,20 @@
-import path from "node:path";
 import { runProtocolV1Oracle } from "../adapters/protocol-v1.mjs";
 import { loadBridge } from "./bridge.mjs";
+import { resolveOracleCommand } from "./config.mjs";
 import { SCHEMA_VERSION, TargetStore } from "./store.mjs";
 
-function formatOutcomeValue(resp) {
+const EXIT_PRIORITY = { 2: 3, 1: 2, 3: 1, 0: 0 };
+
+function mergeExitCode(current, candidate) {
+  return EXIT_PRIORITY[candidate] > EXIT_PRIORITY[current] ? candidate : current;
+}
+
+export function formatOutcomeValue(resp) {
   if (!resp) return null;
   if (resp.tag === "value") {
-    return resp.type === "unit" ? "unit" : String(resp.value);
+    if (resp.type === "unit") return "unit";
+    if (resp.type === "f64_bits") return `f64_bits:${resp.value}`;
+    return String(resp.value);
   }
   if (resp.tag === "domain_error") {
     return `error(${resp.code})`;
@@ -20,20 +28,6 @@ function formatOutcomeValue(resp) {
   return null;
 }
 
-function resolveOracleCommand(oracleSpec, baseDir) {
-  const args = (oracleSpec.args || []).map((a) => {
-    if (typeof a === "string" && (a.endsWith(".mjs") || a.endsWith(".cjs") || a.endsWith(".js"))) {
-      return path.resolve(baseDir, a);
-    }
-    return a;
-  });
-  return {
-    command: oracleSpec.command,
-    args,
-    cwd: oracleSpec.cwd ? path.resolve(baseDir, oracleSpec.cwd) : baseDir,
-  };
-}
-
 export async function evaluateDifferentialCase({
   bridge,
   target,
@@ -41,6 +35,8 @@ export async function evaluateDifferentialCase({
   caseId,
   inputHex,
   timeoutMs,
+  comparatorConfig = null,
+  protocol = 1,
 }) {
   const refCmd = resolveOracleCommand(target.reference, baseDir);
   const candCmd = resolveOracleCommand(target.candidate, baseDir);
@@ -51,12 +47,14 @@ export async function evaluateDifferentialCase({
       caseId,
       inputHex,
       timeoutMs,
+      protocol,
     }),
     runProtocolV1Oracle({
       ...candCmd,
       caseId,
       inputHex,
       timeoutMs,
+      protocol,
     }),
   ]);
 
@@ -107,7 +105,9 @@ export async function evaluateDifferentialCase({
     };
   }
 
-  const cmp = bridge.compareOutcomes(r, c);
+  const cmp = comparatorConfig
+    ? bridge.compareOutcomesWithConfig(r, c, comparatorConfig)
+    : bridge.compareOutcomes(r, c);
   if (cmp.verdict === "matched_value") {
     return {
       caseResult: { tag: "pass", features: [] },
@@ -151,6 +151,91 @@ export async function evaluateDifferentialCase({
   };
 }
 
+function generateWireOnce(bridge, resolved, choicesHex) {
+  if (!resolved.generator_id || resolved.generator_id === "bytes-v1") {
+    return {
+      structured: false,
+      choices_hex: choicesHex,
+      choices_sha256: null,
+      wire_hex: choicesHex,
+      wire_sha256: null,
+      generator_id: "bytes-v1",
+      generator_version: 1,
+      codec: "identity",
+      grammar_digest: resolved.generator_digest || null,
+    };
+  }
+  const out = bridge.generateWire(resolved.generator_config, choicesHex);
+  return {
+    structured: true,
+    choices_hex: choicesHex,
+    choices_sha256: out.choices_sha256,
+    wire_hex: out.wire_hex,
+    wire_sha256: out.wire_sha256,
+    generator_id: out.generator_id,
+    generator_version: out.generator_version,
+    codec: out.codec,
+    grammar_digest: out.grammar_digest,
+  };
+}
+
+async function shrinkExprAst({
+  bridge,
+  target,
+  resolved,
+  baseDir,
+  initialWireHex,
+  expectedFindingId,
+  roles,
+  budget,
+}) {
+  let bestWireHex = initialWireHex;
+  let bestObs = null;
+  let steps = 0;
+  let evals = 0;
+  while (evals < budget) {
+    let cands;
+    try {
+      cands = bridge.exprShrinkCandidates(bestWireHex);
+    } catch {
+      break;
+    }
+    let improved = false;
+    for (const cand of cands) {
+      if (evals >= budget) break;
+      evals += 1;
+      const obs = await evaluateDifferentialCase({
+        bridge,
+        target,
+        baseDir,
+        caseId: `ast-shrink-${evals}`,
+        inputHex: cand.wire_hex,
+        timeoutMs: resolved.timeout_ms,
+        comparatorConfig: resolved.comparator_config || null,
+        protocol: resolved.protocol || 1,
+      });
+      if (obs.verdict === "mismatch") {
+        const key = bridge.findingId({
+          target_id: resolved.target_id,
+          property_id: obs.caseResult.property_id,
+          kind: obs.caseResult.kind,
+          rule_id: obs.caseResult.rule_id,
+          roles,
+        });
+        if (key.finding_id === expectedFindingId) {
+          bestWireHex = cand.wire_hex;
+          bestObs = obs;
+          steps += 1;
+          improved = true;
+          break;
+        }
+      }
+    }
+    if (!improved) break;
+  }
+  return { bestWireHex, bestObs, steps, evals };
+}
+
 export async function runCampaign({
   target,
   resolved,
@@ -166,6 +251,8 @@ export async function runCampaign({
   const startTime = Date.now();
   const bridge = await loadBridge();
   const store = new TargetStore(storeBaseDir, resolved.target_id);
+  const isStructured =
+    Boolean(resolved.generator_id) && resolved.generator_id !== "bytes-v1";
 
   const effectiveRunId =
     resumeRunId ||
@@ -200,7 +287,7 @@ export async function runCampaign({
   }
 
   const executedInputs = [];
-  const lastObservedByHex = new Map();
+  const lastObservedByWireHex = new Map();
   let stepsSinceCheckpoint = 0;
   let initialIterationsThisSession = 0;
 
@@ -211,31 +298,188 @@ export async function runCampaign({
         const summary = step.summary;
         const durationMs = Date.now() - startTime;
 
-        // Recompute and save each confirmed/flaky finding
         const findingRefs = [];
+        const finalFlakyFindings = [...(summary.flaky_findings || [])];
+        let finalizeInfraError = summary.infra_error || null;
+        let stopReason = summary.stop_reason;
+
         for (const f of summary.findings) {
-          // Re-verify minimized input in fresh process to capture exact original & minimized values
-          const origObs =
-            lastObservedByHex.get(f.original_hex) ||
-            (await evaluateDifferentialCase({
+          const origGen = generateWireOnce(bridge, resolved, f.original_hex);
+          const minGen = generateWireOnce(bridge, resolved, f.minimized_hex);
+
+          const origWireHex = origGen.wire_hex;
+          let minWireHex = minGen.wire_hex;
+          let extraShrinkSteps = 0;
+
+          // Verify original observation
+          let origObs = lastObservedByWireHex.get(origWireHex);
+          if (!origObs) {
+            origObs = await evaluateDifferentialCase({
               bridge,
               target,
               baseDir,
               caseId: `finalize-orig-${f.finding_id.slice(0, 8)}`,
-              inputHex: f.original_hex,
+              inputHex: origWireHex,
               timeoutMs: resolved.timeout_ms,
-            }));
-          const minObs =
-            f.minimized_hex === f.original_hex
+              comparatorConfig: resolved.comparator_config || null,
+              protocol: resolved.protocol || 1,
+            });
+          }
+
+          if (origObs.verdict === "infra_error") {
+            finalizeInfraError =
+              finalizeInfraError ||
+              `finalization infra error on original input: ${origObs.caseResult.message}`;
+            stopReason = "infra_error";
+            continue;
+          }
+
+          // For int-expr-v1, run AST shrinking on the wire AST so minimized output is a minimal valid expression
+          let minObs = null;
+          if (
+            resolved.generator_id === "int-expr-v1" &&
+            f.status === "confirmed"
+          ) {
+            const astRes = await shrinkExprAst({
+              bridge,
+              target,
+              resolved,
+              baseDir,
+              initialWireHex: minWireHex,
+              expectedFindingId: f.finding_id,
+              roles: f.roles,
+              budget: resolved.campaign_options.shrink_budget || 256,
+            });
+            minWireHex = astRes.bestWireHex;
+            extraShrinkSteps = astRes.steps;
+          }
+
+          // Re-verify minimized wire input in fresh process and strictly check verdict & finding_id (R5)
+          minObs =
+            minWireHex === origWireHex
               ? origObs
               : await evaluateDifferentialCase({
                   bridge,
                   target,
                   baseDir,
                   caseId: `finalize-min-${f.finding_id.slice(0, 8)}`,
-                  inputHex: f.minimized_hex,
+                  inputHex: minWireHex,
                   timeoutMs: resolved.timeout_ms,
+                  comparatorConfig: resolved.comparator_config || null,
+                  protocol: resolved.protocol || 1,
                 });
+
+          const origWireSha = isStructured
+            ? origGen.wire_sha256
+            : f.original_sha256;
+          const minWireSha = isStructured
+            ? bridge.sha256HexFromHex(minWireHex)
+            : f.minimized_sha256;
+
+          const structuredFields = isStructured
+            ? {
+                choices_hex: f.original_hex,
+                choices_sha256: origGen.choices_sha256,
+                original_choices_hex: f.original_hex,
+                minimized_choices_hex: f.minimized_hex,
+                wire_sha256: minWireSha,
+                generator_id: resolved.generator_id,
+                generator_version: resolved.generator_version,
+                codec: resolved.generator_codec,
+                grammar_digest: resolved.generator_digest,
+              }
+            : {};
+
+          if (isStructured) {
+            store.putObjectHex(origWireHex);
+            store.putObjectHex(minWireHex);
+          }
+
+          if (minObs.verdict === "infra_error") {
+            finalizeInfraError =
+              finalizeInfraError ||
+              `finalization infra error on minimized input: ${minObs.caseResult.message}`;
+            stopReason = "infra_error";
+            const preservedRecord = {
+              schema_version: SCHEMA_VERSION,
+              finding_id: f.finding_id,
+              property_id: f.property_id,
+              kind: f.kind,
+              rule_id: f.rule_id,
+              roles: f.roles,
+              iteration: f.iteration,
+              original_sha256: origWireSha,
+              minimized_sha256: origWireSha,
+              original_hex: origWireHex,
+              minimized_hex: origWireHex,
+              status: "unconfirmed",
+              shrink_steps: f.shrink_steps + extraShrinkSteps,
+              duplicates: f.duplicates,
+              ...structuredFields,
+              original: {
+                reference: formatOutcomeValue(origObs.refResponse),
+                candidate: formatOutcomeValue(origObs.candResponse),
+              },
+              minimized: {
+                reference: formatOutcomeValue(origObs.refResponse),
+                candidate: formatOutcomeValue(origObs.candResponse),
+              },
+            };
+            store.writeFinding(effectiveRunId, preservedRecord);
+            findingRefs.push({
+              finding_id: f.finding_id,
+              status: "unconfirmed",
+              property_id: f.property_id,
+              kind: f.kind,
+              rule_id: f.rule_id,
+              original_sha256: origWireSha,
+              minimized_sha256: origWireSha,
+            });
+            continue;
+          }
+
+          let sameKey = false;
+          if (minObs.verdict === "mismatch") {
+            const actualKey = bridge.findingId({
+              target_id: resolved.target_id,
+              property_id: minObs.caseResult.property_id,
+              kind: minObs.caseResult.kind,
+              rule_id: minObs.caseResult.rule_id,
+              roles: f.roles,
+            });
+            sameKey = actualKey.finding_id === f.finding_id;
+          }
+
+          if (f.status === "confirmed" && !sameKey) {
+            const flakyRecord = {
+              schema_version: SCHEMA_VERSION,
+              finding_id: f.finding_id,
+              property_id: f.property_id,
+              kind: f.kind,
+              rule_id: f.rule_id,
+              roles: f.roles,
+              iteration: f.iteration,
+              original_sha256: origWireSha,
+              minimized_sha256: origWireSha,
+              original_hex: origWireHex,
+              minimized_hex: origWireHex,
+              status: "flaky",
+              shrink_steps: f.shrink_steps + extraShrinkSteps,
+              duplicates: f.duplicates,
+              ...structuredFields,
+              original: {
+                reference: formatOutcomeValue(origObs.refResponse),
+                candidate: formatOutcomeValue(origObs.candResponse),
+              },
+              minimized: {
+                reference: formatOutcomeValue(origObs.refResponse),
+                candidate: formatOutcomeValue(origObs.candResponse),
+              },
+            };
+            store.writeFinding(effectiveRunId, flakyRecord);
+            finalFlakyFindings.push(flakyRecord);
+            continue;
+          }
 
           const findingRecord = {
             schema_version: SCHEMA_VERSION,
@@ -245,13 +489,14 @@ export async function runCampaign({
             rule_id: f.rule_id,
             roles: f.roles,
             iteration: f.iteration,
-            original_sha256: f.original_sha256,
-            minimized_sha256: f.minimized_sha256,
-            original_hex: f.original_hex,
-            minimized_hex: f.minimized_hex,
+            original_sha256: origWireSha,
+            minimized_sha256: minWireSha,
+            original_hex: origWireHex,
+            minimized_hex: minWireHex,
             status: f.status,
-            shrink_steps: f.shrink_steps,
+            shrink_steps: f.shrink_steps + extraShrinkSteps,
             duplicates: f.duplicates,
+            ...structuredFields,
             original: {
               reference: formatOutcomeValue(origObs.refResponse),
               candidate: formatOutcomeValue(origObs.candResponse),
@@ -268,8 +513,8 @@ export async function runCampaign({
             property_id: f.property_id,
             kind: f.kind,
             rule_id: f.rule_id,
-            original_sha256: f.original_sha256,
-            minimized_sha256: f.minimized_sha256,
+            original_sha256: origWireSha,
+            minimized_sha256: minWireSha,
           });
         }
 
@@ -278,18 +523,12 @@ export async function runCampaign({
         const matchRate =
           comparableTotal === 0 ? null : matchedTotal / comparableTotal;
 
-        // Compute exit code with priority 2 > 1 > 3 > 0
         let exitCode = 0;
-        if (summary.stop_reason === "infra_error" || summary.infra_error) {
+        if (stopReason === "infra_error" || finalizeInfraError) {
           exitCode = 2;
-        } else if (
-          summary.findings.some((f) => f.status === "confirmed")
-        ) {
+        } else if (findingRefs.some((f) => f.status === "confirmed")) {
           exitCode = 1;
-        } else if (
-          summary.flaky_findings.length > 0 ||
-          comparableTotal === 0
-        ) {
+        } else if (finalFlakyFindings.length > 0 || comparableTotal === 0) {
           exitCode = 3;
         }
 
@@ -298,7 +537,7 @@ export async function runCampaign({
           run_id: effectiveRunId,
           manifest_identity: resolved.identity,
           target_id: resolved.target_id,
-          stop_reason: summary.stop_reason,
+          stop_reason: stopReason,
           exit_code: exitCode,
           iterations: summary.iterations,
           passes: summary.passes,
@@ -320,8 +559,8 @@ export async function runCampaign({
             match_rate: matchRate,
           },
           findings: findingRefs,
-          flaky_findings: summary.flaky_findings,
-          infra_error: summary.infra_error,
+          flaky_findings: finalFlakyFindings,
+          infra_error: finalizeInfraError,
           duration_ms: durationMs,
         };
 
@@ -336,10 +575,22 @@ export async function runCampaign({
         };
       }
 
-      // Evaluate step
-      const { case_id: caseId, phase, input_hex: inputHex } = step;
+      // Evaluate step: generate wire ONCE on host from choices
+      const { case_id: caseId, phase, input_hex: choicesHex } = step;
+      let genOut;
+      try {
+        genOut = generateWireOnce(bridge, resolved, choicesHex);
+      } catch (err) {
+        bridge.campaignSubmit(handle, caseId, {
+          tag: "reject",
+          code: `generator_failed:${err.message}`,
+        });
+        continue;
+      }
+      const wireHex = genOut.wire_hex;
+
       if (recordInputs && (phase === "seed" || phase === "explore")) {
-        executedInputs.push(inputHex);
+        executedInputs.push(wireHex);
       }
 
       const evalRes = await evaluateDifferentialCase({
@@ -347,8 +598,10 @@ export async function runCampaign({
         target,
         baseDir,
         caseId,
-        inputHex,
+        inputHex: wireHex,
         timeoutMs: resolved.timeout_ms,
+        comparatorConfig: resolved.comparator_config || null,
+        protocol: resolved.protocol || 1,
       });
 
       if (phase === "seed" || phase === "explore") {
@@ -364,10 +617,9 @@ export async function runCampaign({
         }
       }
 
-      // Persist original failing input immediately to object store on failure
       if (evalRes.caseResult.tag === "fail") {
-        store.putObjectHex(inputHex);
-        lastObservedByHex.set(inputHex, evalRes);
+        store.putObjectHex(wireHex);
+        lastObservedByWireHex.set(wireHex, evalRes);
       }
 
       bridge.campaignSubmit(handle, caseId, evalRes.caseResult);
@@ -384,7 +636,6 @@ export async function runCampaign({
           shouldStopEarly ||
           (checkpointEvery > 0 && stepsSinceCheckpoint >= checkpointEvery)
         ) {
-          // Only snapshot when at a clean exploration boundary (not inside confirm/shrink/verify)
           try {
             const snap = bridge.campaignSnapshot(handle);
             snap._host_diff_stats = diffStats;
@@ -422,10 +673,34 @@ export async function replayFinding({
   runId,
   findingId,
   inputMode = "both",
+  allowComparatorChange = false,
 }) {
   const bridge = await loadBridge();
   const store = new TargetStore(storeBaseDir, resolved.target_id);
   const finding = store.readFinding(runId, findingId);
+
+  const expectedRuleId = finding.rule_id || "exact-v1";
+  const actualRuleId = resolved.comparator_rule_id || "exact-v1";
+  const comparatorChanged = expectedRuleId !== actualRuleId;
+  const comparatorDiff = comparatorChanged
+    ? {
+        expected_rule_id: expectedRuleId,
+        actual_rule_id: actualRuleId,
+      }
+    : null;
+
+  if (comparatorChanged && !allowComparatorChange) {
+    return {
+      finding_id: finding.finding_id,
+      run_id: runId,
+      input_mode: inputMode,
+      status: "comparator_mismatch",
+      comparator_diff: comparatorDiff,
+      error: `Comparator rule_id changed from ${expectedRuleId} to ${actualRuleId}. Pass --allow-comparator-change to override.`,
+      results: [],
+      exitCode: 2,
+    };
+  }
 
   const targetsToRun = [];
   if (inputMode === "original" || inputMode === "both") {
@@ -435,7 +710,9 @@ export async function replayFinding({
     targetsToRun.push({ label: "minimized", hex: finding.minimized_hex });
   }
   if (targetsToRun.length === 0) {
-    throw new Error(`Invalid --input mode "${inputMode}" (expected original|minimized|both)`);
+    throw new Error(
+      `Invalid --input mode "${inputMode}" (expected original|minimized|both)`,
+    );
   }
 
   const results = [];
@@ -449,6 +726,8 @@ export async function replayFinding({
       caseId: `replay-${item.label}`,
       inputHex: item.hex,
       timeoutMs: resolved.timeout_ms,
+      comparatorConfig: resolved.comparator_config || null,
+      protocol: resolved.protocol || 1,
     });
 
     if (evalRes.verdict === "infra_error") {
@@ -458,7 +737,7 @@ export async function replayFinding({
         status: "infra_error",
         error: evalRes.caseResult.message,
       });
-      exitCode = 2;
+      exitCode = mergeExitCode(exitCode, 2);
       continue;
     }
 
@@ -478,11 +757,15 @@ export async function replayFinding({
         expected_finding_id: finding.finding_id,
         actual_finding_id: actualKey.finding_id,
         kind: evalRes.mismatchKind,
+        rule_id: evalRes.ruleId,
         reference: formatOutcomeValue(evalRes.refResponse),
         candidate: formatOutcomeValue(evalRes.candResponse),
       });
-      if (exitCode !== 2) exitCode = 1;
-    } else {
+      exitCode = mergeExitCode(exitCode, 1);
+    } else if (
+      evalRes.verdict === "matched_value" ||
+      evalRes.verdict === "matched_error"
+    ) {
       results.push({
         input: item.label,
         input_hex: item.hex,
@@ -491,6 +774,18 @@ export async function replayFinding({
         reference: formatOutcomeValue(evalRes.refResponse),
         candidate: formatOutcomeValue(evalRes.candResponse),
       });
+      exitCode = mergeExitCode(exitCode, 0);
+    } else {
+      results.push({
+        input: item.label,
+        input_hex: item.hex,
+        status: "inconclusive",
+        verdict: evalRes.verdict,
+        reason: evalRes.skipReason || evalRes.caseResult.code || evalRes.verdict,
+        reference: formatOutcomeValue(evalRes.refResponse),
+        candidate: formatOutcomeValue(evalRes.candResponse),
+      });
+      exitCode = mergeExitCode(exitCode, 3);
     }
   }
 
@@ -498,6 +793,7 @@ export async function replayFinding({
     finding_id: finding.finding_id,
     run_id: runId,
     input_mode: inputMode,
+    comparator_diff: comparatorDiff,
     results,
     exitCode,
   };

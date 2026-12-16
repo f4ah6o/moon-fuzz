@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runProtocolV1Oracle } from "../adapters/protocol-v1.mjs";
+import { resolveOracleCommand } from "./config.mjs";
 import { TargetStore, writeFileAtomic } from "./store.mjs";
 
 function escapeMoonBitString(str) {
@@ -25,20 +26,68 @@ function sanitizeIdentifier(str) {
   return String(str).replace(/[^A-Za-z0-9_]/g, "_");
 }
 
-function resolveOracleCommand(oracleSpec, baseDir) {
-  const args = (oracleSpec.args || []).map((a) => {
-    if (
-      typeof a === "string" &&
-      (a.endsWith(".mjs") || a.endsWith(".cjs") || a.endsWith(".js"))
-    ) {
-      return path.resolve(baseDir, a);
+function writeFixtureFallback({
+  resolved,
+  finding,
+  runId,
+  resolvedOutDir,
+  shortId,
+  verifiedExpected,
+  expectedType,
+  reason,
+}) {
+  const fixturePath = path.join(
+    resolvedOutDir,
+    `fixture_${sanitizeIdentifier(resolved.target_id)}_${shortId}.bin`,
+  );
+  const instructionsPath = path.join(
+    resolvedOutDir,
+    `fixture_${sanitizeIdentifier(resolved.target_id)}_${shortId}.json`,
+  );
+  const rawBytes = Buffer.from(finding.minimized_hex, "hex");
+  if (existsSync(fixturePath)) {
+    const existing = readFileSync(fixturePath);
+    if (!existing.equals(rawBytes)) {
+      throw new Error(
+        `Refusing to overwrite existing differing fixture file: ${fixturePath}`,
+      );
     }
-    return a;
-  });
+  } else {
+    writeFileAtomic(fixturePath, rawBytes);
+  }
+  const meta = {
+    generated_test: false,
+    reason,
+    target_id: resolved.target_id,
+    finding_id: finding.finding_id,
+    property_id: finding.property_id,
+    rule_id: finding.rule_id,
+    comparator: resolved.comparator_config || { id: "exact-v1" },
+    minimized_hex: finding.minimized_hex,
+    minimized_sha256: finding.minimized_sha256,
+    expected_value: verifiedExpected,
+    expected_type: expectedType,
+    replay_command: `node cli/main.mjs replay ${resolved.target_id} --run ${runId} --finding ${finding.finding_id} --input minimized`,
+  };
+  const metaStr = JSON.stringify(meta, null, 2) + "\n";
+  if (existsSync(instructionsPath)) {
+    const existing = readFileSync(instructionsPath, "utf8");
+    if (existing !== metaStr) {
+      throw new Error(
+        `Refusing to overwrite existing differing metadata file: ${instructionsPath}`,
+      );
+    }
+  } else {
+    writeFileAtomic(instructionsPath, metaStr);
+  }
   return {
-    command: oracleSpec.command,
-    args,
-    cwd: oracleSpec.cwd ? path.resolve(baseDir, oracleSpec.cwd) : baseDir,
+    generated_test: false,
+    unchanged: false,
+    reason,
+    fixture_path: fixturePath,
+    instructions_path: instructionsPath,
+    expected_value: verifiedExpected,
+    exitCode: 0,
   };
 }
 
@@ -60,7 +109,6 @@ export async function generateRegression({
     );
   }
 
-  // Recompute verified expected value from the minimized input via fresh reference process
   let verifiedExpected = null;
   let expectedType = null;
   if (target.reference) {
@@ -70,6 +118,7 @@ export async function generateRegression({
       caseId: `regression-expected-${finding.finding_id.slice(0, 8)}`,
       inputHex: finding.minimized_hex,
       timeoutMs: resolved.timeout_ms,
+      protocol: resolved.protocol || 1,
     });
     if (!refRes.ok) {
       throw new Error(
@@ -84,62 +133,37 @@ export async function generateRegression({
 
   const resolvedOutDir = path.resolve(outDir);
   mkdirSync(resolvedOutDir, { recursive: true });
-
   const shortId = finding.finding_id.slice(0, 12);
 
-  // If no template is configured, write fixture + instructions only and do NOT claim test generated
   if (!target.regression_template) {
-    const fixturePath = path.join(
+    return writeFixtureFallback({
+      resolved,
+      finding,
+      runId,
       resolvedOutDir,
-      `fixture_${sanitizeIdentifier(resolved.target_id)}_${shortId}.bin`,
-    );
-    const instructionsPath = path.join(
-      resolvedOutDir,
-      `fixture_${sanitizeIdentifier(resolved.target_id)}_${shortId}.json`,
-    );
-    const rawBytes = Buffer.from(finding.minimized_hex, "hex");
-    if (existsSync(fixturePath)) {
-      const existing = readFileSync(fixturePath);
-      if (!existing.equals(rawBytes)) {
-        throw new Error(
-          `Refusing to overwrite existing differing fixture file: ${fixturePath}`,
-        );
-      }
-    } else {
-      writeFileAtomic(fixturePath, rawBytes);
-    }
-    const meta = {
-      generated_test: false,
+      shortId,
+      verifiedExpected,
+      expectedType,
       reason: "no regression_template configured for target",
-      target_id: resolved.target_id,
-      finding_id: finding.finding_id,
-      property_id: finding.property_id,
-      rule_id: finding.rule_id,
-      minimized_hex: finding.minimized_hex,
-      minimized_sha256: finding.minimized_sha256,
-      expected_value: verifiedExpected,
-      expected_type: expectedType,
-      replay_command: `node cli/main.mjs replay ${resolved.target_id} --run ${runId} --finding ${finding.finding_id} --input minimized`,
-    };
-    const metaStr = JSON.stringify(meta, null, 2) + "\n";
-    if (existsSync(instructionsPath)) {
-      const existing = readFileSync(instructionsPath, "utf8");
-      if (existing !== metaStr) {
-        throw new Error(
-          `Refusing to overwrite existing differing metadata file: ${instructionsPath}`,
-        );
-      }
-    } else {
-      writeFileAtomic(instructionsPath, metaStr);
-    }
-    return {
-      generated_test: false,
-      unchanged: false,
-      fixture_path: fixturePath,
-      instructions_path: instructionsPath,
-      expected_value: verifiedExpected,
-      exitCode: 0,
-    };
+    });
+  }
+
+  // Non-exact comparators (float-v1, json-v1) fall back to fixture unless template explicitly supports them
+  const comparatorId = resolved.comparator || "exact-v1";
+  const supportedComparators = Array.isArray(target.regression_supported_comparators)
+    ? target.regression_supported_comparators
+    : ["exact-v1"];
+  if (!supportedComparators.includes(comparatorId)) {
+    return writeFixtureFallback({
+      resolved,
+      finding,
+      runId,
+      resolvedOutDir,
+      shortId,
+      verifiedExpected,
+      expectedType,
+      reason: `regression template does not support comparator "${comparatorId}"`,
+    });
   }
 
   const templatePath = path.resolve(baseDir, target.regression_template);
@@ -153,7 +177,6 @@ export async function generateRegression({
       "Unable to determine fixed expected value from minimized input for template rendering",
     );
   }
-  // Validate numeric/safe expected value before interpolation
   if (
     (expectedType === "i64" || expectedType === "i32") &&
     !/^-?\d+$/.test(verifiedExpected)

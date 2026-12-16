@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub const MULTI_SNAPSHOT_SCHEMA_VERSION : Int32 = 2
+
 pub const SNAPSHOT_SCHEMA_VERSION : Int32 = 1
 
 pub fn[T] differential((Bytes) -> T?, (T) -> @compare.EvalOutcome, (T) -> @compare.EvalOutcome, String, seeds? : Array[Bytes], comparator? : @compare.Comparator, options? : Options) -> DifferentialSummary raise CampaignError
@@ -107,6 +109,128 @@ pub(all) enum FindingStatus {
 }
 pub fn FindingStatus::to_string(Self) -> String
 
+pub struct MultiCampaign {
+  options : MultiOptions
+  identity : String
+  seeds : Array[Bytes]
+  mut seed_index : Int32
+  corpus : @corpus.Corpus
+  all_parents : Array[String]
+  parent_bytes : Map[String, Bytes]
+  parent_select_counts : Map[String, Int32]
+  target_order : Array[String]
+  instrumented_targets : Array[String]
+  coverage_required : Map[String, Bool]
+  layout_ids : Map[String, String?]
+  target_features : Map[String, Map[Int32, Bool]]
+  target_queues : Map[String, Array[String]]
+  target_queue_seen : Map[String, Map[String, Bool]]
+  target_selections : Map[String, Int32]
+  mut rr_cursor : Int32
+  mut explore_step_count : Int32
+  sched_rng : @rng.Rng
+  mutator : @mutator.Mutator
+  mut next_case_id : Int32
+  mut iterations : Int32
+  mut passes : Int32
+  mut rejects : Int32
+  mut failures : Int32
+  mut confirm_evals : Int32
+  mut shrink_evals : Int32
+  mut verify_evals : Int32
+  mut duplicate_failures : Int32
+  findings : Array[CampaignFinding]
+  flaky_findings : Array[CampaignFinding]
+  confirmed_index : Map[String, Int32]
+  mut stop_reason : StopReason?
+  mut infra_error : String?
+  // private fields
+}
+pub fn MultiCampaign::new(MultiOptions, Array[Bytes], identity? : String) -> Self raise CampaignError
+pub fn MultiCampaign::next(Self) -> (Int32, Phase, Bytes)? raise CampaignError
+pub fn MultiCampaign::restore(MultiSnapshot, String) -> Self raise CampaignError
+pub fn MultiCampaign::snapshot(Self) -> MultiSnapshot raise CampaignError
+pub fn MultiCampaign::submit(Self, Int32, MultiCaseResult) -> Unit raise CampaignError
+pub fn MultiCampaign::summary(Self) -> MultiSummary
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MultiCaseResult {
+  AllMatched(Array[TargetCoverageReport])
+  Diverged(@compare.Failure, Array[String])
+  Rejected(String)
+  InfraError(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct MultiOptions {
+  base : Options
+  scheduler : SchedulerKind
+  targets : Array[MultiTargetSpec]
+  generator_digest : String
+  comparator_digest : String
+}
+pub fn MultiOptions::new(Options, Array[MultiTargetSpec], scheduler? : SchedulerKind, generator_digest? : String, comparator_digest? : String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MultiSnapshot {
+  schema_version : Int32
+  identity : String
+  options : Options
+  scheduler : SchedulerKind
+  target_specs : Array[MultiTargetSpec]
+  layout_ids : Array[(String, String?)]
+  per_target_features : Array[(String, Array[Int32])]
+  all_parents : Array[(String, Bytes)]
+  target_queues : Array[(String, Array[String])]
+  parent_select_counts : Array[(String, Int32)]
+  target_selections : Array[(String, Int32)]
+  rr_cursor : Int32
+  explore_step_count : Int32
+  sched_rng_state : UInt64
+  mutator_rng_state : UInt64
+  mutator_generated : Int32
+  generator_digest : String
+  comparator_digest : String
+  seeds : Array[Bytes]
+  seed_index : Int32
+  next_case_id : Int32
+  iterations : Int32
+  passes : Int32
+  rejects : Int32
+  failures : Int32
+  confirm_evals : Int32
+  shrink_evals : Int32
+  verify_evals : Int32
+  duplicate_failures : Int32
+  findings : Array[CampaignFinding]
+  flaky_findings : Array[CampaignFinding]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct MultiSummary {
+  stop_reason : StopReason
+  scheduler : SchedulerKind
+  iterations : Int32
+  passes : Int32
+  rejects : Int32
+  failures : Int32
+  confirm_evals : Int32
+  shrink_evals : Int32
+  verify_evals : Int32
+  duplicate_failures : Int32
+  corpus_size : Int32
+  target_stats : Array[TargetStats]
+  findings : Array[CampaignFinding]
+  flaky_findings : Array[CampaignFinding]
+  infra_error : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MultiTargetSpec {
+  id : String
+  coverage_required : Bool
+}
+
 #derive(Eq, @debug.Debug)
 pub struct Options {
   seed : UInt64
@@ -131,6 +255,14 @@ pub(all) enum Phase {
   Verify
 }
 pub fn Phase::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SchedulerKind {
+  UniformV1
+  BalancedV1
+}
+pub fn SchedulerKind::from_string(String) -> Self?
+pub fn SchedulerKind::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Snapshot {
@@ -189,6 +321,22 @@ pub struct Summary {
   findings : Array[CampaignFinding]
   flaky_findings : Array[CampaignFinding]
   infra_error : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TargetCoverageReport {
+  target_id : String
+  layout_id : String?
+  feature_ids : Array[Int32]?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TargetStats {
+  target_id : String
+  layout_id : String?
+  unique_features : Int32
+  queue_size : Int32
+  selections : Int32
 }
 
 // Type aliases

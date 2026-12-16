@@ -87,15 +87,25 @@ export async function runCrossTarget({
   const bridge = await loadBridge();
   const store = new TargetStore(storeBaseDir, resolved.target_id);
 
+  if (!Array.isArray(targets)) {
+    throw new Error("cross targets must be an array");
+  }
+  const seenTargets = new Set();
   for (const t of targets) {
     if (!SUPPORTED_CROSS_TARGETS.has(t)) {
       throw new Error(
         `Unsupported cross target "${t}". Supported: js, wasm, wasm-gc`,
       );
     }
+    if (seenTargets.has(t)) {
+      throw new Error(
+        `Duplicate cross target "${t}": targets must be distinct`,
+      );
+    }
+    seenTargets.add(t);
   }
-  if (targets.length < 2) {
-    throw new Error("cross requires at least 2 targets to compare");
+  if (seenTargets.size < 2) {
+    throw new Error("cross requires at least 2 distinct targets to compare");
   }
 
   if (!target.cross_driver) {
@@ -104,7 +114,7 @@ export async function runCrossTarget({
     );
   }
 
-  // Collect fixed input set (from explicit inputsHex, or from run's seeds + findings)
+  // Collect fixed input set (explicit inputsHex takes precedence even if empty; otherwise seeds + findings)
   const hexSet = [];
   const seen = new Set();
   const addHex = (h) => {
@@ -115,7 +125,7 @@ export async function runCrossTarget({
     }
   };
 
-  if (Array.isArray(inputsHex) && inputsHex.length > 0) {
+  if (Array.isArray(inputsHex)) {
     for (const h of inputsHex) addHex(h);
   } else {
     for (const h of resolved.seeds_hex) addHex(h);
@@ -145,56 +155,59 @@ export async function runCrossTarget({
     ? readFileSync(generatedInputsPath, "utf8")
     : null;
 
-  mkdirSync(path.dirname(generatedInputsPath), { recursive: true });
-  writeFileSync(generatedInputsPath, generateEmbeddedInputsMbt(cases), "utf8");
-
   const perTargetResults = {};
   const targetErrors = {};
 
-  try {
-    for (const backend of targets) {
-      try {
-        const env = { ...process.env };
-        const stdout = execFileSync(
-          "moon",
-          ["run", "--target", backend, pkgPath],
-          {
-            cwd: moduleDir,
-            env,
-            encoding: "utf8",
-            timeout: 60000,
-            stdio: ["pipe", "pipe", "pipe"],
-          },
-        );
-        const parsed = parseDriverOutput(stdout, cases);
-        if (!parsed.ok) {
-          targetErrors[backend] = parsed.error;
-        } else {
-          // Apply optional test-only fault injection to 1 backend's observed value
-          if (faultInjectTarget && faultInjectTarget === backend && cases.length > 0) {
-            const firstId = cases[0].case_id;
-            const rec = parsed.results.get(firstId);
-            if (rec && rec.tag === "value" && rec.type === "i64") {
-              parsed.results.set(firstId, {
-                ...rec,
-                value: String(BigInt(rec.value) + 1n),
-              });
+  if (cases.length > 0) {
+    mkdirSync(path.dirname(generatedInputsPath), { recursive: true });
+    writeFileSync(generatedInputsPath, generateEmbeddedInputsMbt(cases), "utf8");
+
+    try {
+      for (const backend of targets) {
+        try {
+          const env = { ...process.env };
+          const stdout = execFileSync(
+            "moon",
+            ["run", "--target", backend, pkgPath],
+            {
+              cwd: moduleDir,
+              env,
+              encoding: "utf8",
+              timeout: 60000,
+              stdio: ["pipe", "pipe", "pipe"],
+            },
+          );
+          const parsed = parseDriverOutput(stdout, cases);
+          if (!parsed.ok) {
+            targetErrors[backend] = parsed.error;
+          } else {
+            // Apply optional test-only fault injection to 1 backend's observed value
+            if (faultInjectTarget && faultInjectTarget === backend && cases.length > 0) {
+              const firstId = cases[0].case_id;
+              const rec = parsed.results.get(firstId);
+              if (rec && rec.tag === "value" && rec.type === "i64") {
+                parsed.results.set(firstId, {
+                  ...rec,
+                  value: String(BigInt(rec.value) + 1n),
+                });
+              }
             }
+            perTargetResults[backend] = parsed.results;
           }
-          perTargetResults[backend] = parsed.results;
+        } catch (err) {
+          targetErrors[backend] = `failed to run target ${backend}: ${err.message}`;
         }
-      } catch (err) {
-        targetErrors[backend] = `failed to run target ${backend}: ${err.message}`;
       }
-    }
-  } finally {
-    if (previousContent !== null) {
-      writeFileSync(generatedInputsPath, previousContent, "utf8");
+    } finally {
+      if (previousContent !== null) {
+        writeFileSync(generatedInputsPath, previousContent, "utf8");
+      }
     }
   }
 
   const incomplete = Object.keys(targetErrors).length > 0;
   const divergences = [];
+  const pairStats = [];
 
   if (!incomplete) {
     // Compare ALL pairs — never use majority voting to decide truth
@@ -202,14 +215,27 @@ export async function runCrossTarget({
       for (let j = i + 1; j < targets.length; j++) {
         const tA = targets[i];
         const tB = targets[j];
-        const mapA = perTargetResults[tA];
-        const mapB = perTargetResults[tB];
+        const mapA = perTargetResults[tA] || new Map();
+        const mapB = perTargetResults[tB] || new Map();
+        const stats = {
+          pair: [tA, tB],
+          matched: 0,
+          mismatch: 0,
+          rejected: 0,
+          skipped: 0,
+          comparable: 0,
+        };
 
         for (const c of cases) {
           const outA = mapA.get(c.case_id);
           const outB = mapB.get(c.case_id);
-          if (outA.tag === "reject" && outB.tag === "reject") continue;
+          if (outA.tag === "reject" && outB.tag === "reject") {
+            stats.rejected += 1;
+            continue;
+          }
           if (outA.tag === "reject" || outB.tag === "reject") {
+            stats.mismatch += 1;
+            stats.comparable += 1;
             divergences.push({
               pair: [tA, tB],
               case_id: c.case_id,
@@ -220,8 +246,17 @@ export async function runCrossTarget({
             });
             continue;
           }
-          const cmp = bridge.compareOutcomes(outA, outB);
-          if (cmp.verdict === "mismatch") {
+          const cmp = resolved.comparator_config
+            ? bridge.compareOutcomesWithConfig(outA, outB, resolved.comparator_config)
+            : bridge.compareOutcomes(outA, outB);
+          if (cmp.verdict === "matched_value" || cmp.verdict === "matched_error") {
+            stats.matched += 1;
+            stats.comparable += 1;
+          } else if (cmp.verdict === "skipped") {
+            stats.skipped += 1;
+          } else if (cmp.verdict === "mismatch") {
+            stats.mismatch += 1;
+            stats.comparable += 1;
             divergences.push({
               pair: [tA, tB],
               case_id: c.case_id,
@@ -234,12 +269,22 @@ export async function runCrossTarget({
             });
           }
         }
+        pairStats.push(stats);
       }
     }
   }
 
-  // Exit code priority: 2 (incomplete/error) > 1 (divergence) > 0 (all consistent)
-  const exitCode = incomplete ? 2 : divergences.length > 0 ? 1 : 0;
+  const hasInconclusivePair =
+    pairStats.length === 0 || pairStats.some((ps) => ps.comparable === 0);
+
+  // Exit code priority: 2 (incomplete/error) > 1 (divergence) > 3 (inconclusive) > 0 (all consistent)
+  const exitCode = incomplete
+    ? 2
+    : divergences.length > 0
+      ? 1
+      : hasInconclusivePair
+        ? 3
+        : 0;
 
   const report = {
     schema_version: SCHEMA_VERSION,
@@ -248,7 +293,8 @@ export async function runCrossTarget({
     cases_evaluated: cases.length,
     incomplete,
     target_errors: targetErrors,
-    consistent: !incomplete && divergences.length === 0,
+    pair_stats: pairStats,
+    consistent: !incomplete && divergences.length === 0 && !hasInconclusivePair,
     divergences,
     exit_code: exitCode,
   };

@@ -3,7 +3,8 @@
 A Pure MoonBit fuzzing library, differential testing engine, and coverage-guided
 campaign state machine, with a Node.js host CLI for process-isolated external
 oracles, atomic checkpoint/resume, automatic MoonBit regression test generation,
-and cross-target (`js`, `wasm`, `wasm-gc`) consistency verification.
+cross-target (`js`, `wasm`, `wasm-gc`) consistency verification, and multi-target
+coverage-guided scheduling.
 
 ## Pure MoonBit Fuzzing Library (`f4ah6o/moon-fuzz`)
 
@@ -13,15 +14,15 @@ MoonBit fuzzer that runs on `wasm-gc`, `wasm`, and `js` targets:
 | Package | Responsibility |
 | --- | --- |
 | `f4ah6o/moon-fuzz` | Public SDK (`FuzzVerdict`, `FuzzConfig`, `FuzzFinding`, `FuzzReport`, `fuzz`, `fuzz_with_feedback`, `fuzz_typed`, `fuzz_typed_with_feedback`, `fuzz_arbitrary`, `fuzz_with_coverage_dumps`, `differential`, `replay`, hex helpers) |
-| `f4ah6o/moon-fuzz/compare` | Typed comparable `Value`, `EvalOutcome`, `DiffKind`, `FailureKey` (SHA-256 `finding_id`), `exact-v1` comparator, and full differential judgment table |
-| `f4ah6o/moon-fuzz/campaign` | Pull-based `Campaign` state machine (`next`/`submit`, confirm, shrink, verify, `max_findings`, flaky quarantine, `InfraError` fail-closed handling, exact `snapshot`/`restore`, and `differential`) |
-| `f4ah6o/moon-fuzz/bridge` | Thin JS ESM bridge exposing the Pure MoonBit `Campaign` and `compare` engine to the Node.js CLI |
+| `f4ah6o/moon-fuzz/compare` | Typed comparable `Value`, `EvalOutcome`, `DiffKind` (including `InvalidOutput`), `FailureKey` (SHA-256 `finding_id`), `exact-v1`, `float-v1` (overflow-safe `abs_tol`/`rel_tol`, NaN & signed-zero policies, canonical digest), and `json-v1` (RFC 8259 parser, exact decimal normalization, Unicode scalar order, JSON Pointer diffs, duplicate-key & lone-surrogate rejection) |
+| `f4ah6o/moon-fuzz/campaign` | Pull-based `Campaign` state machine (`next`/`submit`, confirm, shrink, verify, `max_findings`, flaky quarantine, `InfraError` fail-closed handling, Checkpoint v1 `snapshot`/`restore`) and `MultiCampaign` (M08A/M08B multi-target coverage attribution, `uniform-v1` & `balanced-v1` schedulers, Checkpoint v2) |
+| `f4ah6o/moon-fuzz/bridge` | Thin JS ESM bridge exposing `Campaign`, `MultiCampaign`, `compare`, and `gen` to the Node.js CLI |
 | `f4ah6o/moon-fuzz/rng` | Versioned deterministic 64-bit SplitMix64 PRNG (`ALGORITHM_VERSION = 1`) with snapshot/restore state accessors |
 | `f4ah6o/moon-fuzz/hash` | Pure MoonBit SHA-256 (`sha256`, `sha256_hex`) |
 | `f4ah6o/moon-fuzz/mutator` | Deterministic byte-level mutator (`MUTATOR_VERSION = 1`: `BitFlip`, `ByteReplace`, `ByteInsert`, `ByteDelete`, plus stacked havoc mutations) |
 | `f4ah6o/moon-fuzz/corpus` | Content-addressed byte corpus (SHA-256 deduplication, integrity verification, deterministic sorted listing) and `CoverageTracker` |
 | `f4ah6o/moon-fuzz/shrink` | Deterministic delta-debugging and byte-simplification shrinker preserving the original witness |
-| `f4ah6o/moon-fuzz/gen` | Structured generators (`Unstructured`, `Arbitrary` trait, `Gen[T]` combinators: `map`, `flat_map`, `int_range`, `one_of`, `array_of`, `ascii_string`, `bytes_of`, `option_of`, `pair`) |
+| `f4ah6o/moon-fuzz/gen` | Structured generators (`Unstructured`, `Arbitrary`, `Gen[T]`), `sum-pair-v1` & `bytes-v1` wire encoders, and `int-expr-v1` grammar generator, independent parser, mod-65536 evaluator, AST mutator, and strictly-decreasing deduplicated AST shrinker |
 | `f4ah6o/moon-fuzz/coverage` | Pure MoonBit `@coverage.end()` dump parser (`parse_dump`) and stateful `CoverageSession` enforcing exact package selection, layout stability, and zero-reset checks |
 | `f4ah6o/moon-fuzz/cmd/main` | Executable demo running coverage-guided and structured fuzzing campaigns |
 
@@ -62,10 +63,11 @@ let typed_report = @fuzz.fuzz_typed(
 ## Differential Fuzzing CLI & `examples/diff-sum` Walkthrough
 
 The Node.js host CLI (`cli/main.mjs`, Node.js 20+) drives the compiled Pure
-MoonBit `Campaign` bridge against process-isolated Protocol v1 external oracles,
-stores verified artifacts under `.moon-fuzz/<target_id>/`, generates standalone
-MoonBit regression tests from project templates, and verifies cross-target
-consistency across `js`, `wasm`, and `wasm-gc`.
+MoonBit `Campaign` and `MultiCampaign` bridge against process-isolated Protocol
+v1 and v2 external oracles, stores verified artifacts under
+`.moon-fuzz/<target_id>/`, generates standalone MoonBit regression tests from
+project templates, verifies cross-target consistency across `js`, `wasm`, and
+`wasm-gc`, and supports multi-target coverage-guided fuzzing.
 
 ### Commands
 
@@ -74,11 +76,27 @@ npm run build:bridge
 node cli/main.mjs init
 node cli/main.mjs list --config examples/diff-sum/moon-fuzz.json
 node cli/main.mjs diff sum --config examples/diff-sum/moon-fuzz.json --seed 2026 --iterations 100
-node cli/main.mjs replay sum --config examples/diff-sum/moon-fuzz.json --run <RUN> --finding <ID> --input both
+node cli/main.mjs multi <target> --scheduler balanced-v1 --seed 2026 --iterations 1000
+node cli/main.mjs replay sum --config examples/diff-sum/moon-fuzz.json --run <RUN> --finding <ID> --input both [--allow-comparator-change]
 node cli/main.mjs regression generate sum --config examples/diff-sum/moon-fuzz.json --run <RUN> --finding <ID> --out <DIR>
 node cli/main.mjs cross sum --config examples/diff-sum/moon-fuzz.json --targets js,wasm,wasm-gc --run <RUN>
 node cli/main.mjs run sum --config examples/diff-sum/moon-fuzz.json --resume <RUN>
 ```
+
+### Comparators, Generators & Multi-Target Scheduling
+
+- **Comparators** (`comparator` in `moon-fuzz.json`):
+  - `"exact-v1"` (default): exact typed value and error-code equality.
+  - `{ "id": "float-v1", "abs_tol": 0, "rel_tol": 0, "nan": "unequal", "signed_zero": "equal" }`: overflow-safe floating-point comparison; supports Protocol v2 `f64_bits` (16-char lowercase IEEE 754 big-endian hex) to preserve `NaN`, `-0.0`, `±Infinity`, and subnormals without JSON loss.
+  - `{ "id": "json-v1", "numbers": "decimal", "max_depth": 64, "max_bytes": 1048576, "max_digits": 1024, "max_exponent": 1000000 }`: normalized RFC 8259 JSON comparison with exact decimal equivalence, Unicode scalar key ordering, RFC 6901 JSON Pointer diffs, and duplicate-key / lone-surrogate rejection as `invalid_output`.
+  - Any comparator parameter change alters the canonical config digest and campaign identity (strictly rejecting mismatched resume); `replay` fails closed unless `--allow-comparator-change` is passed.
+- **Structured & Grammar Generators** (`generator` in `moon-fuzz.json`):
+  - `"bytes-v1"` (default): raw byte passthrough.
+  - `"sum-pair-v1"`: deterministic `choices -> (Byte, Byte) -> 2-byte wire` generated once on the host per case.
+  - `{ "id": "int-expr-v1", "max_depth": 8, "max_nodes": 127, "max_wire_bytes": 4096 }`: grammar-based integer expression generator with independent parser validation and strictly-decreasing deduplicated AST shrinking.
+- **Multi-Target Coverage & Scheduling** (`mode: "multi"`, `multi` subcommand):
+  - Namespaces coverage features by `(target_id, layout_id, local_feature_id)` over Protocol v2 (`v: 2`, `target_id`, `layout_id`, `feature_ids`), keeping comparison outcomes strictly independent of coverage feedback.
+  - Defaults to `scheduler: "uniform-v1"`; opt-in `scheduler: "balanced-v1"` uses round-robin per-target queues with 1-in-5 uniform exploration and `(min_select_count, ascending wire SHA-256)` tie-breaking, persisted in Checkpoint v2 (`schema_version: 2`).
 
 ### Exit codes
 
@@ -133,5 +151,5 @@ npm run test:moonbit
 ## Implementation planning
 
 The repository-local [implementation roadmap](issues/open/20261029-js-fuzzing-roadmap.md)
-tracks historical P0 research issues alongside the M01–M05 Pure MoonBit v1
+tracks historical P0 research issues alongside the M01–M08B Pure MoonBit
 implementation mapping.

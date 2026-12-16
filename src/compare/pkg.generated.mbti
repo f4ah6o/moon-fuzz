@@ -8,21 +8,39 @@ import {
 // Values
 pub const EXACT_V1_ID : String = "exact-v1"
 
+pub const FLOAT_V1_ID : String = "float-v1"
+
+pub const JSON_V1_ID : String = "json-v1"
+
 pub fn compare_outcomes(EvalOutcome, EvalOutcome, comparator? : Comparator) -> DiffVerdict
 
 pub fn diff_verdict_to_failure(String, DiffVerdict, comparator? : Comparator) -> Failure?
 
 pub fn exact_v1() -> Comparator
 
+pub fn float_equal(Double, Double, FloatConfig) -> Bool
+
+pub fn float_v1(FloatConfig) -> Comparator
+
+pub fn json_v1(JsonConfig) -> Comparator
+
+pub fn u64_to_lower_hex16(UInt64) -> String
+
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ComparatorConfigError {
+  InvalidComparatorConfig(String)
+}
 
 // Types and methods
 pub struct Comparator {
   id : String
   version : Int32
   compare : (Value, Value) -> Bool
+  compare_verdict : ((Value, Value) -> DiffVerdict)?
 }
 pub fn Comparator::new(String, Int32, (Value, Value) -> Bool) -> Self
+pub fn Comparator::new_verdict(String, Int32, (Value, Value) -> DiffVerdict) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum DiffKind {
@@ -30,6 +48,7 @@ pub(all) enum DiffKind {
   UnexpectedError
   UnexpectedSuccess
   ErrorMismatch
+  InvalidOutput
 }
 pub fn DiffKind::from_string(String) -> Self?
 pub fn DiffKind::to_string(Self) -> String
@@ -70,6 +89,45 @@ pub fn FailureKey::finding_id(Self) -> String
 pub fn FailureKey::from_failure(String, Failure, Array[String]) -> Self
 pub fn FailureKey::new(String, String, String, String, Array[String]) -> Self
 pub fn FailureKey::to_canonical_json(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct FloatConfig {
+  abs_tol : Double
+  rel_tol : Double
+  nan : NanPolicy
+  signed_zero : SignedZeroPolicy
+}
+pub fn FloatConfig::canonical_json(Self) -> String
+pub fn FloatConfig::digest(Self) -> String
+pub fn FloatConfig::new(abs_tol? : Double, rel_tol? : Double, nan? : NanPolicy, signed_zero? : SignedZeroPolicy) -> Self raise ComparatorConfigError
+pub fn FloatConfig::rule_id(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct JsonConfig {
+  numbers : String
+  max_depth : Int32
+  max_bytes : Int32
+  max_digits : Int32
+  max_exponent : Int32
+}
+pub fn JsonConfig::canonical_json(Self) -> String
+pub fn JsonConfig::digest(Self) -> String
+pub fn JsonConfig::new(numbers? : String, max_depth? : Int32, max_bytes? : Int32, max_digits? : Int32, max_exponent? : Int32) -> Self raise ComparatorConfigError
+pub fn JsonConfig::rule_id(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NanPolicy {
+  Unequal
+  Equal
+}
+pub fn NanPolicy::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SignedZeroPolicy {
+  Equal
+  Distinct
+}
+pub fn SignedZeroPolicy::to_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Value {

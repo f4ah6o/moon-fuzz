@@ -3,6 +3,14 @@
 pub const EXACT_V1_ID : String = "exact-v1"
 
 ///|
+/// Rule identifier prefix for floating-point comparison.
+pub const FLOAT_V1_ID : String = "float-v1"
+
+///|
+/// Rule identifier prefix for normalized JSON comparison.
+pub const JSON_V1_ID : String = "json-v1"
+
+///|
 /// Typed comparable value returned by a differential target.
 /// 64-bit integers are preserved without precision loss.
 #derive(Eq, Debug)
@@ -36,6 +44,7 @@ pub(all) enum DiffKind {
   UnexpectedError
   UnexpectedSuccess
   ErrorMismatch
+  InvalidOutput
 }
 
 ///|
@@ -46,6 +55,7 @@ pub fn DiffKind::to_string(self : DiffKind) -> String {
     UnexpectedError => "unexpected_error"
     UnexpectedSuccess => "unexpected_success"
     ErrorMismatch => "error_mismatch"
+    InvalidOutput => "invalid_output"
   }
 }
 
@@ -57,6 +67,7 @@ pub fn DiffKind::from_string(s : String) -> DiffKind? {
     "unexpected_error" => Some(UnexpectedError)
     "unexpected_success" => Some(UnexpectedSuccess)
     "error_mismatch" => Some(ErrorMismatch)
+    "invalid_output" => Some(InvalidOutput)
     _ => None
   }
 }
@@ -149,6 +160,16 @@ fn bytes_to_lower_hex(data : Bytes) -> String {
     let b = data[i].to_int()
     buf.write_char(hex_nibble((b >> 4) & 0xf))
     buf.write_char(hex_nibble(b & 0xf))
+  }
+  buf.to_string()
+}
+
+///|
+pub fn u64_to_lower_hex16(v : UInt64) -> String {
+  let buf = StringBuilder()
+  for shift = 60; shift >= 0; shift = shift - 4 {
+    let nib = ((v >> shift) & 0xfUL).to_int()
+    buf.write_char(hex_nibble(nib))
   }
   buf.to_string()
 }
@@ -256,7 +277,7 @@ pub fn Value::to_canonical_string(self : Value) -> String {
     Int(n) => "i32:\{n}"
     Int64(n) => "i64:\{n}"
     UInt64(n) => "u64:\{n}"
-    Float(f) => "f64:\{f}"
+    Float(f) => "f64:\{f}(0x\{u64_to_lower_hex16(f.reinterpret_as_uint64())})"
     Str(s) => {
       let buf = StringBuilder()
       buf.write_string("str:")
@@ -295,11 +316,19 @@ pub fn Value::to_canonical_string(self : Value) -> String {
 }
 
 ///|
+/// Errors raised when constructing an invalid comparator configuration.
+#derive(Eq, Debug)
+pub(all) suberror ComparatorConfigError {
+  InvalidComparatorConfig(String)
+}
+
+///|
 /// Versioned comparator contract for differential value comparison.
 pub struct Comparator {
   id : String
   version : Int
   compare : (Value, Value) -> Bool
+  compare_verdict : ((Value, Value) -> DiffVerdict)?
 }
 
 ///|
@@ -309,7 +338,28 @@ pub fn Comparator::new(
   version : Int,
   compare : (Value, Value) -> Bool,
 ) -> Comparator {
-  { id, version, compare }
+  { id, version, compare, compare_verdict: None }
+}
+
+///|
+/// Creates a custom comparator returning a full `DiffVerdict` (supporting
+/// `InvalidOutput`, `Skipped`, and rich `detail` strings).
+pub fn Comparator::new_verdict(
+  id : String,
+  version : Int,
+  compare_verdict : (Value, Value) -> DiffVerdict,
+) -> Comparator {
+  {
+    id,
+    version,
+    compare: fn(a, b) {
+      match compare_verdict(a, b) {
+        MatchedValue => true
+        _ => false
+      }
+    },
+    compare_verdict: Some(compare_verdict),
+  }
 }
 
 ///|
@@ -317,7 +367,12 @@ pub fn Comparator::new(
 /// Checks both runtime type tag and value; 64-bit integers and bytes are
 /// compared without lossy conversions.
 pub fn exact_v1() -> Comparator {
-  { id: EXACT_V1_ID, version: 1, compare: fn(a, b) { a == b } }
+  {
+    id: EXACT_V1_ID,
+    version: 1,
+    compare: fn(a, b) { a == b },
+    compare_verdict: None,
+  }
 }
 
 ///|
@@ -336,13 +391,17 @@ pub fn compare_outcomes(
     (Unsupported(reason), _) => Skipped("reference:\{reason}")
     (_, Unsupported(reason)) => Skipped("candidate:\{reason}")
     (Value(rv), Value(cv)) =>
-      if (comparator.compare)(rv, cv) {
-        MatchedValue
-      } else {
-        Mismatch(
-          ValueMismatch,
-          "reference=\{rv.to_canonical_string()} candidate=\{cv.to_canonical_string()}",
-        )
+      match comparator.compare_verdict {
+        Some(f) => f(rv, cv)
+        None =>
+          if (comparator.compare)(rv, cv) {
+            MatchedValue
+          } else {
+            Mismatch(
+              ValueMismatch,
+              "reference=\{rv.to_canonical_string()} candidate=\{cv.to_canonical_string()}",
+            )
+          }
       }
     (Value(rv), DomainError(ce)) =>
       Mismatch(

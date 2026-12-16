@@ -23,6 +23,23 @@ export function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
+export function computeFindingId({
+  target_id,
+  property_id,
+  kind,
+  rule_id,
+  roles,
+}) {
+  const arr = [
+    String(target_id ?? ""),
+    String(property_id ?? ""),
+    String(kind ?? ""),
+    String(rule_id ?? ""),
+    ...(Array.isArray(roles) ? roles.map((r) => String(r)) : []),
+  ];
+  return sha256Hex(Buffer.from(JSON.stringify(arr), "utf8"));
+}
+
 export function writeFileAtomic(filePath, content) {
   const dir = path.dirname(filePath);
   mkdirSync(dir, { recursive: true });
@@ -136,6 +153,15 @@ export class TargetStore {
       }
       digestsToVerify.add(digest);
     }
+    for (const entry of snapshot.all_parents || []) {
+      const digest = this.putObjectHex(entry.hex);
+      if (digest !== entry.sha) {
+        throw new Error(
+          `Parent digest mismatch before checkpoint write: ${entry.sha} vs ${digest}`,
+        );
+      }
+      digestsToVerify.add(digest);
+    }
     for (const f of [
       ...(snapshot.findings || []),
       ...(snapshot.flaky_findings || []),
@@ -155,7 +181,7 @@ export class TargetStore {
     writeJsonAtomic(p, snapshot);
   }
 
-  readCheckpointVerified(runId, expectedIdentity) {
+  readCheckpointVerified(runId, expectedIdentity, expectedSchemaVersions = [SCHEMA_VERSION]) {
     const manifest = this.readManifest(runId);
     if (expectedIdentity && manifest.identity !== expectedIdentity) {
       throw new Error(
@@ -172,7 +198,7 @@ export class TargetStore {
     } catch (err) {
       throw new Error(`Corrupt checkpoint JSON: ${err.message}`);
     }
-    if (snapshot.schema_version !== SCHEMA_VERSION) {
+    if (!expectedSchemaVersions.includes(snapshot.schema_version)) {
       throw new Error(
         `Unsupported checkpoint schema_version: ${String(snapshot.schema_version)}`,
       );
@@ -185,16 +211,28 @@ export class TargetStore {
     // Verify all referenced objects in object store
     for (const entry of snapshot.corpus_entries || []) {
       const buf = this.getObjectVerified(entry.id);
-      if (buf.toString("hex") !== entry.hex) {
+      if (buf.toString("hex") !== String(entry.hex).toLowerCase()) {
         throw new Error(`Object store hex mismatch for corpus entry ${entry.id}`);
+      }
+    }
+    for (const entry of snapshot.all_parents || []) {
+      const buf = this.getObjectVerified(entry.sha);
+      if (buf.toString("hex") !== String(entry.hex).toLowerCase()) {
+        throw new Error(`Object store hex mismatch for parent entry ${entry.sha}`);
       }
     }
     for (const f of [
       ...(snapshot.findings || []),
       ...(snapshot.flaky_findings || []),
     ]) {
-      this.getObjectVerified(f.original_sha256);
-      this.getObjectVerified(f.minimized_sha256);
+      const origBuf = this.getObjectVerified(f.original_sha256);
+      if (origBuf.toString("hex") !== String(f.original_hex).toLowerCase()) {
+        throw new Error(`Checkpoint finding original_hex mismatch for ${f.finding_id}`);
+      }
+      const minBuf = this.getObjectVerified(f.minimized_sha256);
+      if (minBuf.toString("hex") !== String(f.minimized_hex).toLowerCase()) {
+        throw new Error(`Checkpoint finding minimized_hex mismatch for ${f.finding_id}`);
+      }
     }
     return { manifest, snapshot };
   }
@@ -205,6 +243,8 @@ export class TargetStore {
     const record = {
       schema_version: SCHEMA_VERSION,
       ...findingRecord,
+      original_hex: String(findingRecord.original_hex).toLowerCase(),
+      minimized_hex: String(findingRecord.minimized_hex).toLowerCase(),
       original_sha256: origDigest,
       minimized_sha256: minDigest,
     };
@@ -228,16 +268,60 @@ export class TargetStore {
     if (!existsSync(p)) {
       throw new Error(`Finding ${findingId} not found in run ${runId}`);
     }
-    const rec = JSON.parse(readFileSync(p, "utf8"));
+    let rec;
+    try {
+      rec = JSON.parse(readFileSync(p, "utf8"));
+    } catch (err) {
+      throw new Error(`Corrupt finding JSON for ${findingId}: ${err.message}`);
+    }
     if (rec.schema_version !== SCHEMA_VERSION) {
       throw new Error(
         `Unsupported finding schema_version: ${String(rec.schema_version)}`,
       );
     }
-    // Verify referenced binary objects
-    this.getObjectVerified(rec.original_sha256);
-    this.getObjectVerified(rec.minimized_sha256);
-    return rec;
+    if (rec.finding_id !== findingId) {
+      throw new Error(
+        `Finding finding_id mismatch: requested ${findingId}, recorded ${String(rec.finding_id)}`,
+      );
+    }
+    const recomputedId = computeFindingId({
+      target_id: this.targetId,
+      property_id: rec.property_id,
+      kind: rec.kind,
+      rule_id: rec.rule_id,
+      roles: rec.roles,
+    });
+    if (recomputedId !== findingId) {
+      throw new Error(
+        `Finding finding_id mismatch: expected ${recomputedId} from key, recorded ${findingId}`,
+      );
+    }
+    // Verify referenced binary objects and reconstruct hex to detect metadata tampering
+    const origBuf = this.getObjectVerified(rec.original_sha256);
+    const reconstructedOrigHex = origBuf.toString("hex");
+    if (
+      typeof rec.original_hex !== "string" ||
+      rec.original_hex.toLowerCase() !== reconstructedOrigHex
+    ) {
+      throw new Error(
+        `Finding original_hex mismatch against verified object ${rec.original_sha256}`,
+      );
+    }
+    const minBuf = this.getObjectVerified(rec.minimized_sha256);
+    const reconstructedMinHex = minBuf.toString("hex");
+    if (
+      typeof rec.minimized_hex !== "string" ||
+      rec.minimized_hex.toLowerCase() !== reconstructedMinHex
+    ) {
+      throw new Error(
+        `Finding minimized_hex mismatch against verified object ${rec.minimized_sha256}`,
+      );
+    }
+    return {
+      ...rec,
+      original_hex: reconstructedOrigHex,
+      minimized_hex: reconstructedMinHex,
+    };
   }
 
   writeReport(runId, report) {
