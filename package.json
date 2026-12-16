@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build:bridge": "moon build --target js",
-    "test": "node --test test/runner.test.mjs test/coverage.test.mjs test/campaign-cli.test.mjs",
+    "test": "node --test test/runner.test.mjs test/coverage.test.mjs test/campaign-cli.test.mjs test/m05-review-regressions.test.mjs test/m06-comparators.test.mjs test/m07-generators.test.mjs test/m08-multi-coverage.test.mjs",
     "test:e2e": "node --test test/e2e-diff-sum.test.mjs",
     "test:moonbit": "node scripts/build-moonbit.mjs && node --test test/moonbit.test.mjs test/coverage-moonbit.test.mjs"
   },
