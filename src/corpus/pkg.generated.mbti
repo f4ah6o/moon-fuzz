@@ -41,6 +41,8 @@ pub struct CorpusEntry {
 pub struct CoverageTracker {
   seen : Map[Int32, Bool]
 }
+pub fn CoverageTracker::features_sorted(Self) -> Array[Int32]
+pub fn CoverageTracker::from_features(Array[Int32]) -> Self
 pub fn CoverageTracker::new() -> Self
 pub fn CoverageTracker::record(Self, Array[Int32]) -> Bool
 pub fn CoverageTracker::unique_count(Self) -> Int32

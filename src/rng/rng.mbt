@@ -56,3 +56,15 @@ pub fn Rng::next_int_bound(self : Rng, bound : Int) -> Int {
   }
   0
 }
+
+///|
+/// Returns the internal 64-bit state for exact deterministic checkpointing.
+pub fn Rng::state(self : Rng) -> UInt64 {
+  self.state
+}
+
+///|
+/// Restores a deterministic PRNG from a previously saved 64-bit state.
+pub fn Rng::from_state(state : UInt64) -> Rng {
+  { state, }
+}
