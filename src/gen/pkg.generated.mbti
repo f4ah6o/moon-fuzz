@@ -2,6 +2,7 @@
 package "f4ah6o/moon-fuzz/gen"
 
 import {
+  "f4ah6o/moon-fuzz/rng",
   "moonbitlang/core/debug",
 }
 
@@ -12,9 +13,27 @@ pub fn ascii_string(max_len? : Int32) -> Gen[String]
 
 pub fn bytes_of(max_len? : Int32) -> Gen[Bytes]
 
+pub fn encode_sum_pair((Byte, Byte)) -> Bytes
+
+pub fn eval_expr_buggy_u8(Expr) -> Int32
+
+pub fn eval_expr_mod65536(Expr) -> Int32
+
+pub fn expr_strictly_smaller(Expr, Expr) -> Bool
+
 pub fn[T : Arbitrary] from_arbitrary() -> Gen[T]
 
+pub fn generate_expr(Bytes, config? : ExprGenConfig) -> Result[Expr, GenFailureReason]
+
+pub fn generate_expr_wire(Bytes, config? : ExprGenConfig) -> Result[StructuredOutput, GenFailureReason]
+
+pub fn generate_raw_bytes_wire(Bytes) -> StructuredOutput
+
+pub fn generate_sum_pair_wire(Bytes) -> StructuredOutput
+
 pub fn int_range(Int32, Int32) -> Gen[Int32]
+
+pub fn mutate_expr(Expr, @rng.Rng, config? : ExprGenConfig) -> Expr
 
 pub fn[T] one_of(Array[T]) -> Gen[T]
 
@@ -22,11 +41,48 @@ pub fn[T] option_of(Gen[T]) -> Gen[T?]
 
 pub fn[A, B] pair(Gen[A], Gen[B]) -> Gen[(A, B)]
 
+pub fn parse_expr(Bytes) -> Result[Expr, String]
+
 pub fn[T] pure(T) -> Gen[T]
+
+pub fn shrink_expr(Expr, (Expr) -> Bool, budget? : Int32) -> (Expr, Int32)
+
+pub fn shrink_expr_candidates(Expr) -> Array[Expr]
+
+pub fn sum_pair_gen() -> Gen[(Byte, Byte)]
+
+pub fn sum_pair_grammar_digest() -> String
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Expr {
+  IntLit(Int32)
+  Bin(Expr, ExprOp, Expr)
+}
+pub fn Expr::depth(Self) -> Int32
+pub fn Expr::node_count(Self) -> Int32
+pub fn Expr::to_wire_bytes(Self) -> Bytes
+pub fn Expr::to_wire_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct ExprGenConfig {
+  max_depth : Int32
+  max_nodes : Int32
+  max_wire_bytes : Int32
+}
+pub fn ExprGenConfig::grammar_digest(Self) -> String
+pub fn ExprGenConfig::new(max_depth? : Int32, max_nodes? : Int32, max_wire_bytes? : Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExprOp {
+  Add
+  Sub
+  Mul
+}
+pub fn ExprOp::to_char(Self) -> Char
+
 pub struct Gen[T] {
   decode_fn : (Unstructured) -> T
 }
@@ -35,6 +91,25 @@ pub fn[T, U] Gen::flat_map(Self[T], (T) -> Self[U]) -> Self[U]
 pub fn[T, U] Gen::map(Self[T], (T) -> U) -> Self[U]
 pub fn[T] Gen::new((Unstructured) -> T) -> Self[T]
 pub fn[T] Gen::run(Self[T], Bytes) -> T
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GenFailureReason {
+  InvalidLimits(String)
+  BudgetExhausted(String)
+  EncodeFailed(String)
+}
+pub fn GenFailureReason::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct StructuredOutput {
+  choices_sha256 : String
+  wire : Bytes
+  wire_sha256 : String
+  generator_id : String
+  generator_version : Int32
+  codec : String
+  grammar_digest : String
+}
 
 #derive(@debug.Debug)
 pub struct Unstructured {
