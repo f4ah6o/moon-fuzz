@@ -13,7 +13,7 @@ import { runProtocolV1Oracle } from "../adapters/protocol-v1.mjs";
 import { loadBridge } from "../cli/bridge.mjs";
 import { runCli } from "../cli/main.mjs";
 import { generateRegression } from "../cli/regression.mjs";
-import { SCHEMA_VERSION, TargetStore } from "../cli/store.mjs";
+import { computeFindingId, SCHEMA_VERSION, TargetStore } from "../cli/store.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -258,7 +258,7 @@ test("regression generate without template outputs fixture only and does not cla
   try {
     const store = new TargetStore(tmp, "sum");
     store.initRun("run-1", { schema_version: 1, identity: "id1" });
-    const fid = "a".repeat(64);
+    const fid = computeFindingId({ target_id: "sum", property_id: "sum.u8", kind: "value_mismatch", rule_id: "exact-v1", roles: ["reference", "candidate"] });
     store.writeFinding("run-1", {
       finding_id: fid,
       property_id: "sum.u8",
