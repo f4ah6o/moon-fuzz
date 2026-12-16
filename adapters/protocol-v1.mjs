@@ -4,7 +4,7 @@ export const DEFAULT_TIMEOUT_MS = 1000;
 export const DEFAULT_MAX_STDOUT_BYTES = 1024 * 1024; // 1 MiB
 export const DEFAULT_MAX_STDERR_BYTES = 64 * 1024; // 64 KiB
 
-const VALID_VALUE_TYPES = new Set([
+const VALID_VALUE_TYPES_V1 = new Set([
   "unit",
   "bool",
   "i32",
@@ -15,20 +15,84 @@ const VALID_VALUE_TYPES = new Set([
   "bytes",
 ]);
 
-function validateProtocolResponse(msg, expectedCaseId) {
+const VALID_VALUE_TYPES_V2 = new Set([
+  ...VALID_VALUE_TYPES_V1,
+  "f64_bits",
+]);
+
+/**
+ * Encodes a JS number as a 16-character lowercase big-endian IEEE 754 binary64 hex string.
+ * Preserves NaN, -0, +0, +Infinity, -Infinity, and subnormals before JSON.stringify.
+ */
+export function encodeF64Bits(num) {
+  const buf = new ArrayBuffer(8);
+  const view = new DataView(buf);
+  view.setFloat64(0, Number(num), false);
+  let hex = "";
+  for (let i = 0; i < 8; i++) {
+    hex += view.getUint8(i).toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+/**
+ * Decodes a 16-character lowercase big-endian IEEE 754 binary64 hex string to a JS number.
+ */
+export function decodeF64Bits(hex16) {
+  if (typeof hex16 !== "string" || !/^[0-9a-f]{16}$/.test(hex16)) {
+    throw new Error(`Invalid f64_bits hex: ${String(hex16)}`);
+  }
+  const buf = new ArrayBuffer(8);
+  const view = new DataView(buf);
+  for (let i = 0; i < 8; i++) {
+    view.setUint8(i, parseInt(hex16.slice(i * 2, i * 2 + 2), 16));
+  }
+  return view.getFloat64(0, false);
+}
+
+export function validateProtocolResponse(
+  msg,
+  expectedCaseId,
+  expectedProtocolVersion = null,
+) {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
     return "protocol violation: response must be a JSON object";
   }
-  if (msg.v !== 1) {
+  if (msg.v !== 1 && msg.v !== 2) {
     return `protocol violation: unsupported version ${String(msg.v)}`;
+  }
+  if (expectedProtocolVersion !== null && msg.v !== expectedProtocolVersion) {
+    return `protocol violation: expected protocol v${expectedProtocolVersion}, got v${String(msg.v)}`;
   }
   if (String(msg.case_id) !== String(expectedCaseId)) {
     return `protocol violation: case_id mismatch (expected ${expectedCaseId}, got ${String(msg.case_id)})`;
   }
+
+  // Protocol v2 optional coverage attribution fields validation
+  if (msg.v === 2) {
+    if (msg.target_id !== undefined && msg.target_id !== null && typeof msg.target_id !== "string") {
+      return "protocol violation: target_id must be a string";
+    }
+    if (msg.layout_id !== undefined && msg.layout_id !== null && typeof msg.layout_id !== "string") {
+      return "protocol violation: layout_id must be a string";
+    }
+    if (msg.feature_ids !== undefined && msg.feature_ids !== null) {
+      if (!Array.isArray(msg.feature_ids)) {
+        return "protocol violation: feature_ids must be an array or null";
+      }
+      for (const fid of msg.feature_ids) {
+        if (!Number.isInteger(fid) || fid < 0) {
+          return `protocol violation: feature_ids entries must be non-negative integers (got ${String(fid)})`;
+        }
+      }
+    }
+  }
+
+  const validTypes = msg.v === 2 ? VALID_VALUE_TYPES_V2 : VALID_VALUE_TYPES_V1;
   const tag = msg.tag;
   if (tag === "value") {
-    if (typeof msg.type !== "string" || !VALID_VALUE_TYPES.has(msg.type)) {
-      return `protocol violation: unsupported value type ${String(msg.type)}`;
+    if (typeof msg.type !== "string" || !validTypes.has(msg.type)) {
+      return `protocol violation: unsupported value type ${String(msg.type)} for protocol v${msg.v}`;
     }
     if (msg.type === "i64") {
       if (typeof msg.value !== "string" || !/^-?\d+$/.test(msg.value)) {
@@ -37,6 +101,10 @@ function validateProtocolResponse(msg, expectedCaseId) {
     } else if (msg.type === "u64") {
       if (typeof msg.value !== "string" || !/^\d+$/.test(msg.value)) {
         return `protocol violation: u64 value must be an unsigned decimal string`;
+      }
+    } else if (msg.type === "f64_bits") {
+      if (typeof msg.value !== "string" || !/^[0-9a-f]{16}$/.test(msg.value)) {
+        return `protocol violation: f64_bits value must be 16 lowercase hex chars`;
       }
     } else if (msg.type === "bytes") {
       if (
@@ -52,9 +120,9 @@ function validateProtocolResponse(msg, expectedCaseId) {
       return `protocol violation: str value must be string`;
     } else if (
       (msg.type === "i32" || msg.type === "f64") &&
-      typeof msg.value !== "number"
+      (typeof msg.value !== "number" || !Number.isFinite(msg.value))
     ) {
-      return `protocol violation: ${msg.type} value must be number`;
+      return `protocol violation: ${msg.type} value must be a finite number`;
     }
     return null;
   }
@@ -77,7 +145,7 @@ function validateProtocolResponse(msg, expectedCaseId) {
 }
 
 /**
- * Invokes an external Oracle command in a fresh child process using Protocol v1.
+ * Invokes an external Oracle command in a fresh child process using Protocol v1 or v2.
  * Never invokes a shell (`shell: false`).
  */
 export function runProtocolV1Oracle({
@@ -87,6 +155,10 @@ export function runProtocolV1Oracle({
   env = process.env,
   caseId,
   inputHex,
+  wireSha256 = null,
+  targetId = null,
+  protocolVersion = 1,
+  strictVersion = false,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxStdoutBytes = DEFAULT_MAX_STDOUT_BYTES,
   maxStderrBytes = DEFAULT_MAX_STDERR_BYTES,
@@ -247,7 +319,11 @@ export function runProtocolV1Oracle({
         return;
       }
 
-      const validationError = validateProtocolResponse(parsed, caseId);
+      const validationError = validateProtocolResponse(
+        parsed,
+        caseId,
+        strictVersion ? protocolVersion : null,
+      );
       if (validationError) {
         finish({
           ok: false,
@@ -264,12 +340,14 @@ export function runProtocolV1Oracle({
       });
     });
 
-    const requestLine =
-      JSON.stringify({
-        v: 1,
-        case_id: String(caseId),
-        input_hex: inputHex,
-      }) + "\n";
+    const reqObj = {
+      v: protocolVersion,
+      case_id: String(caseId),
+      input_hex: inputHex,
+    };
+    if (wireSha256) reqObj.wire_sha256 = wireSha256;
+    if (targetId) reqObj.target_id = targetId;
+    const requestLine = JSON.stringify(reqObj) + "\n";
     child.stdin.on("error", () => {});
     child.stdin.end(requestLine);
   });
