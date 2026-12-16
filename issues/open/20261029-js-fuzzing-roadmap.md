@@ -1,5 +1,21 @@
 # JS ファジングの未実装機能と実装順序を整理する
 
+> **Note (2026-12-16)**: 本ドキュメントは初期 P0 時点（Rust supervisor 前提）の旧計画です。履歴として保持しつつ、現行の実装計画は Pure MoonBit コア + Node.js ホスト CLI 構成（v1 設計書 M01〜M05）へ移行しています。詳細は [README.md](../../README.md) および [CHANGES.md](../../CHANGES.md) を参照してください。
+>
+> ### 旧計画項目と M01〜M05 実装済み項目の対応表
+>
+> | 旧計画の項目 | 現行 v1 での対応先 | 状態 |
+> | --- | --- | --- |
+> | 生バイトのコーパス保存と再読み込み | `src/corpus` (`Corpus::insert_verified`), `cli/store.mjs` | 実装済み (M02/M03) |
+> | 再現可能な生バイト mutation 基盤 | `src/mutator` (`MUTATOR_VERSION = 1`), `src/rng` (`ALGORITHM_VERSION = 1`) | 実装済み (基盤 + M02) |
+> | 入力別 coverage collector | `src/coverage` (`CoverageSession`), `poc/coverage.cjs` | 実装済み (基盤) |
+> | coverage-guided campaign / 厳密再開 | `src/campaign` (`Campaign::next`/`submit`/`snapshot`/`restore`), `src/bridge` | 実装済み (M02/M03) |
+> | failure signature と自動再現確認 | `src/compare` (`FailureKey::finding_id`), `src/campaign` (`Confirm`/`Verify`) | 実装済み (M01/M02) |
+> | byte shrinking | `src/shrink`, `src/campaign/shrinker.mbt` | 実装済み (基盤 + M02) |
+> | regression test 自動生成 | `cli/regression.mjs`, `examples/diff-sum/regression.mbt.tmpl` | 実装済み (M04) |
+> | 差分比較・外部 Oracle・Cross-target | `src/compare`, `adapters/protocol-v1.mjs`, `cli/cross.mjs` | 実装済み (M01/M03/M05) |
+> | Rust supervisor 導入 | v1 では対象外（Pure MoonBit コア + Node.js ホストを採用） | 対象外 |
+
 Status: open
 Model: GPT-6
 Created: 2026-10-29

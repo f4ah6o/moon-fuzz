@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "targets": [
+    {
+      "id": "sum",
+      "version": "0.1.0",
+      "mode": "diff",
+      "adapter": "protocol-v1",
+      "property_id": "sum.u8",
+      "comparator": "exact-v1",
+      "seeds": ["0102", "ffff"],
+      "reference": {
+        "command": "node",
+        "args": ["oracle-ref.mjs"]
+      },
+      "candidate": {
+        "command": "node",
+        "args": ["oracle-cand.mjs"]
+      },
+      "regression_template": "regression.mbt.tmpl",
+      "cross_driver": {
+        "module_dir": ".",
+        "package": "cross_driver",
+        "generated_inputs_file": "cross_driver/inputs.mbt"
+      }
+    }
+  ]
+}

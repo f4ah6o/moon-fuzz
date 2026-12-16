@@ -2,6 +2,8 @@
 package "f4ah6o/moon-fuzz"
 
 import {
+  "f4ah6o/moon-fuzz/campaign",
+  "f4ah6o/moon-fuzz/compare",
   "f4ah6o/moon-fuzz/coverage",
   "f4ah6o/moon-fuzz/gen",
   "moonbitlang/core/debug",
@@ -9,6 +11,8 @@ import {
 
 // Values
 pub fn bytes_to_hex(Bytes) -> String
+
+pub fn[T] differential((Bytes) -> T?, (T) -> @compare.EvalOutcome, (T) -> @compare.EvalOutcome, String, seeds? : Array[Bytes], comparator? : @compare.Comparator, options? : @campaign.Options) -> @campaign.DifferentialSummary raise @campaign.CampaignError
 
 pub fn fuzz((Bytes) -> FuzzVerdict, seeds? : Array[Bytes], config? : FuzzConfig) -> FuzzReport
 

@@ -8,9 +8,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        node: [20, 22]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
       - name: Install MoonBit toolchain
         run: |
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
@@ -23,7 +27,12 @@ jobs:
           moon test --target wasm
           moon test --target js
           moon run src/cmd/main
-  node:
+      - name: Build bridge and run CLI, unit, and E2E tests
+        run: |
+          npm run build:bridge
+          npm test
+          npm run test:e2e
+  p0-moonbit:
     strategy:
       fail-fast: false
       matrix:
@@ -35,10 +44,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - run: npm test
+      - name: Run P0 Node tests
+        run: node --test test/runner.test.mjs test/coverage.test.mjs
       - name: Install pinned MoonBit toolchain and core
         run: |
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- '0.10.17+d971670cd'
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-      - name: Build and test the MoonBit target
+      - name: Build and test the P0 MoonBit target
         run: npm run test:moonbit

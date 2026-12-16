@@ -164,3 +164,22 @@ pub fn CoverageTracker::record(
 pub fn CoverageTracker::unique_count(self : CoverageTracker) -> Int {
   self.seen.length()
 }
+
+///|
+/// Returns all observed coverage feature IDs in ascending order.
+pub fn CoverageTracker::features_sorted(self : CoverageTracker) -> Array[Int] {
+  let out : Array[Int] = []
+  self.seen.each(fn(k, _v) { out.push(k) })
+  out.sort()
+  out
+}
+
+///|
+/// Restores a `CoverageTracker` from a saved list of observed feature IDs.
+pub fn CoverageTracker::from_features(
+  features : Array[Int],
+) -> CoverageTracker {
+  let tracker = CoverageTracker::new()
+  let _ = tracker.record(features)
+  tracker
+}

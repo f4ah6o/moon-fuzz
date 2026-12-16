@@ -1,0 +1,7 @@
+import {
+  "f4ah6o/diff-sum" @sum,
+}
+
+options(
+  "is-main": true,
+)

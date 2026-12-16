@@ -1,0 +1,91 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-fuzz/compare"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const EXACT_V1_ID : String = "exact-v1"
+
+pub fn compare_outcomes(EvalOutcome, EvalOutcome, comparator? : Comparator) -> DiffVerdict
+
+pub fn diff_verdict_to_failure(String, DiffVerdict, comparator? : Comparator) -> Failure?
+
+pub fn exact_v1() -> Comparator
+
+// Errors
+
+// Types and methods
+pub struct Comparator {
+  id : String
+  version : Int32
+  compare : (Value, Value) -> Bool
+}
+pub fn Comparator::new(String, Int32, (Value, Value) -> Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DiffKind {
+  ValueMismatch
+  UnexpectedError
+  UnexpectedSuccess
+  ErrorMismatch
+}
+pub fn DiffKind::from_string(String) -> Self?
+pub fn DiffKind::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DiffVerdict {
+  MatchedValue
+  MatchedError(String)
+  Mismatch(DiffKind, String)
+  Skipped(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EvalOutcome {
+  Value(Value)
+  DomainError(String)
+  Unsupported(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Failure {
+  property_id : String
+  kind : String
+  rule_id : String
+  detail : String
+}
+pub fn Failure::new(String, String, String, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct FailureKey {
+  target_id : String
+  property_id : String
+  kind : String
+  rule_id : String
+  roles : Array[String]
+}
+pub fn FailureKey::finding_id(Self) -> String
+pub fn FailureKey::from_failure(String, Failure, Array[String]) -> Self
+pub fn FailureKey::new(String, String, String, String, Array[String]) -> Self
+pub fn FailureKey::to_canonical_json(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Value {
+  Unit
+  Bool(Bool)
+  Int(Int32)
+  Int64(Int64)
+  UInt64(UInt64)
+  Float(Double)
+  Str(String)
+  Bytes(Bytes)
+  Array(Array[Value])
+  Map(Array[(String, Value)])
+}
+pub fn Value::to_canonical_string(Self) -> String
+
+// Type aliases
+
+// Traits

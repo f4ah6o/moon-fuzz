@@ -1,0 +1,196 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-fuzz/campaign"
+
+import {
+  "f4ah6o/moon-fuzz/compare",
+  "f4ah6o/moon-fuzz/corpus",
+  "f4ah6o/moon-fuzz/mutator",
+  "f4ah6o/moon-fuzz/rng",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const SNAPSHOT_SCHEMA_VERSION : Int32 = 1
+
+pub fn[T] differential((Bytes) -> T?, (T) -> @compare.EvalOutcome, (T) -> @compare.EvalOutcome, String, seeds? : Array[Bytes], comparator? : @compare.Comparator, options? : Options) -> DifferentialSummary raise CampaignError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CampaignError {
+  InvalidConfig(String)
+  PendingCaseExists(Int32)
+  NoPendingCase
+  CaseIdMismatch(Int32, Int32)
+  CampaignFinished
+  SnapshotError(String)
+  IdentityMismatch(String, String)
+}
+
+// Types and methods
+pub struct Campaign {
+  options : Options
+  identity : String
+  seeds : Array[Bytes]
+  mut seed_index : Int32
+  corpus : @corpus.Corpus
+  tracker : @corpus.CoverageTracker
+  queue : Array[Bytes]
+  sched_rng : @rng.Rng
+  mutator : @mutator.Mutator
+  mut next_case_id : Int32
+  mut iterations : Int32
+  mut passes : Int32
+  mut rejects : Int32
+  mut failures : Int32
+  mut confirm_evals : Int32
+  mut shrink_evals : Int32
+  mut verify_evals : Int32
+  mut duplicate_failures : Int32
+  findings : Array[CampaignFinding]
+  flaky_findings : Array[CampaignFinding]
+  confirmed_index : Map[String, Int32]
+  mut stop_reason : StopReason?
+  mut infra_error : String?
+  // private fields
+}
+pub fn Campaign::new(Options, Array[Bytes], identity? : String) -> Self raise CampaignError
+pub fn Campaign::next(Self) -> Step raise CampaignError
+pub fn Campaign::restore(Snapshot, String) -> Self raise CampaignError
+pub fn Campaign::snapshot(Self) -> Snapshot raise CampaignError
+pub fn Campaign::submit(Self, Int32, CaseResult) -> Unit raise CampaignError
+pub fn Campaign::summary(Self) -> Summary
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CampaignFinding {
+  finding_id : String
+  key : @compare.FailureKey
+  property_id : String
+  kind : String
+  rule_id : String
+  roles : Array[String]
+  iteration : Int32
+  original_input : Bytes
+  minimized_input : Bytes
+  original_sha256 : String
+  minimized_sha256 : String
+  status : FindingStatus
+  shrink_steps : Int32
+  original_detail : String
+  minimized_detail : String
+  mut duplicates : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CaseResult {
+  Pass(Array[Int32])
+  Reject(String)
+  Fail(@compare.Failure, Array[Int32])
+  InfraError(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct DifferentialSummary {
+  campaign : Summary
+  matched_values : Int32
+  matched_errors : Int32
+  mismatched : Int32
+  skipped : Int32
+  skipped_by_reason : Array[(String, Int32)]
+}
+pub fn DifferentialSummary::match_rate(Self) -> Double?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FindingStatus {
+  Confirmed
+  Flaky
+  Unconfirmed
+}
+pub fn FindingStatus::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct Options {
+  seed : UInt64
+  max_iterations : Int32
+  max_input_len : Int32
+  max_mutations_per_step : Int32
+  shrink_budget : Int32
+  max_findings : Int32
+  confirm_runs : Int32
+  target_id : String
+  target_version : String
+  roles : Array[String]
+}
+pub fn Options::new(seed? : UInt64, max_iterations? : Int32, max_input_len? : Int32, max_mutations_per_step? : Int32, shrink_budget? : Int32, max_findings? : Int32, confirm_runs? : Int32, target_id? : String, target_version? : String, roles? : Array[String]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Phase {
+  Seed
+  Explore
+  Confirm
+  Shrink
+  Verify
+}
+pub fn Phase::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Snapshot {
+  schema_version : Int32
+  identity : String
+  options : Options
+  seeds : Array[Bytes]
+  seed_index : Int32
+  queue : Array[Bytes]
+  corpus_entries : Array[(String, Bytes)]
+  seen_features : Array[Int32]
+  sched_rng_state : UInt64
+  mutator_rng_state : UInt64
+  mutator_generated : Int32
+  next_case_id : Int32
+  iterations : Int32
+  passes : Int32
+  rejects : Int32
+  failures : Int32
+  confirm_evals : Int32
+  shrink_evals : Int32
+  verify_evals : Int32
+  duplicate_failures : Int32
+  findings : Array[CampaignFinding]
+  flaky_findings : Array[CampaignFinding]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Step {
+  Evaluate(Int32, Phase, Bytes)
+  Done(Summary)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StopReason {
+  Completed
+  MaxFindingsReached
+  Exhausted
+  InfraError(String)
+}
+pub fn StopReason::to_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct Summary {
+  stop_reason : StopReason
+  iterations : Int32
+  passes : Int32
+  rejects : Int32
+  failures : Int32
+  confirm_evals : Int32
+  shrink_evals : Int32
+  verify_evals : Int32
+  duplicate_failures : Int32
+  corpus_size : Int32
+  unique_features : Int32
+  findings : Array[CampaignFinding]
+  flaky_findings : Array[CampaignFinding]
+  infra_error : String?
+}
+
+// Type aliases
+
+// Traits

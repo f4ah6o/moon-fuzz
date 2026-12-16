@@ -44,6 +44,8 @@ pub fn Mutator::generated_count(Self) -> Int32
 pub fn Mutator::mutate_havoc(Self, Bytes, max_steps? : Int32) -> Bytes? raise MutatorError
 pub fn Mutator::mutate_once(Self, Bytes) -> Bytes? raise MutatorError
 pub fn Mutator::new(MutatorConfig) -> Self raise MutatorError
+pub fn Mutator::restore(MutatorConfig, UInt64, Int32) -> Self raise MutatorError
+pub fn Mutator::rng_state(Self) -> UInt64
 
 #derive(Eq, @debug.Debug)
 pub struct MutatorConfig {

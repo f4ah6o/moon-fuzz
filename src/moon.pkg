@@ -1,4 +1,6 @@
 import {
+  "f4ah6o/moon-fuzz/campaign",
+  "f4ah6o/moon-fuzz/compare",
   "f4ah6o/moon-fuzz/corpus",
   "f4ah6o/moon-fuzz/coverage",
   "f4ah6o/moon-fuzz/gen",

@@ -265,3 +265,28 @@ pub fn Mutator::mutate_havoc(
   self.generated = self.generated + 1
   Some(current)
 }
+
+///|
+/// Returns the internal PRNG state for exact deterministic checkpointing.
+pub fn Mutator::rng_state(self : Mutator) -> UInt64 {
+  self.rng.state()
+}
+
+///|
+/// Restores a `Mutator` from a previously saved configuration, PRNG state, and generated count.
+pub fn Mutator::restore(
+  config : MutatorConfig,
+  rng_state : UInt64,
+  generated : Int,
+) -> Mutator raise MutatorError {
+  if config.max_input_len < 0 {
+    raise InvalidConfig("max_input_len must be >= 0")
+  }
+  if config.max_candidates < 0 {
+    raise InvalidConfig("max_candidates must be >= 0")
+  }
+  if generated < 0 {
+    raise InvalidConfig("generated must be >= 0")
+  }
+  { config, rng: @rng.Rng::from_state(rng_state), generated }
+}
