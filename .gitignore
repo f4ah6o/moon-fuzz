@@ -1,4 +1,5 @@
 _build/
 /target/
 fuzz/artifacts/
+.moon-fuzz/
 node_modules/

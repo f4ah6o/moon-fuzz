@@ -1,7 +1,9 @@
 # moon-fuzz
 
-A Pure MoonBit fuzzing library and coverage-guided campaign engine, with an
-accompanying Node.js P0 process-isolation runner for compiled MoonBit JS targets.
+A Pure MoonBit fuzzing library, differential testing engine, and coverage-guided
+campaign state machine, with a Node.js host CLI for process-isolated external
+oracles, atomic checkpoint/resume, automatic MoonBit regression test generation,
+and cross-target (`js`, `wasm`, `wasm-gc`) consistency verification.
 
 ## Pure MoonBit Fuzzing Library (`f4ah6o/moon-fuzz`)
 
@@ -10,8 +12,11 @@ MoonBit fuzzer that runs on `wasm-gc`, `wasm`, and `js` targets:
 
 | Package | Responsibility |
 | --- | --- |
-| `f4ah6o/moon-fuzz` | Public SDK (`FuzzVerdict`, `FuzzConfig`, `FuzzFinding`, `FuzzReport`, `fuzz`, `fuzz_with_feedback`, `fuzz_typed`, `fuzz_typed_with_feedback`, `fuzz_arbitrary`, `fuzz_with_coverage_dumps`, `replay`, hex helpers) |
-| `f4ah6o/moon-fuzz/rng` | Versioned deterministic 64-bit SplitMix64 PRNG (`ALGORITHM_VERSION = 1`) |
+| `f4ah6o/moon-fuzz` | Public SDK (`FuzzVerdict`, `FuzzConfig`, `FuzzFinding`, `FuzzReport`, `fuzz`, `fuzz_with_feedback`, `fuzz_typed`, `fuzz_typed_with_feedback`, `fuzz_arbitrary`, `fuzz_with_coverage_dumps`, `differential`, `replay`, hex helpers) |
+| `f4ah6o/moon-fuzz/compare` | Typed comparable `Value`, `EvalOutcome`, `DiffKind`, `FailureKey` (SHA-256 `finding_id`), `exact-v1` comparator, and full differential judgment table |
+| `f4ah6o/moon-fuzz/campaign` | Pull-based `Campaign` state machine (`next`/`submit`, confirm, shrink, verify, `max_findings`, flaky quarantine, `InfraError` fail-closed handling, exact `snapshot`/`restore`, and `differential`) |
+| `f4ah6o/moon-fuzz/bridge` | Thin JS ESM bridge exposing the Pure MoonBit `Campaign` and `compare` engine to the Node.js CLI |
+| `f4ah6o/moon-fuzz/rng` | Versioned deterministic 64-bit SplitMix64 PRNG (`ALGORITHM_VERSION = 1`) with snapshot/restore state accessors |
 | `f4ah6o/moon-fuzz/hash` | Pure MoonBit SHA-256 (`sha256`, `sha256_hex`) |
 | `f4ah6o/moon-fuzz/mutator` | Deterministic byte-level mutator (`MUTATOR_VERSION = 1`: `BitFlip`, `ByteReplace`, `ByteInsert`, `ByteDelete`, plus stacked havoc mutations) |
 | `f4ah6o/moon-fuzz/corpus` | Content-addressed byte corpus (SHA-256 deduplication, integrity verification, deterministic sorted listing) and `CoverageTracker` |
@@ -54,20 +59,58 @@ let typed_report = @fuzz.fuzz_typed(
 )
 ```
 
-For coverage-guided exploration, pass either `(FuzzVerdict, Array[Int])` to
-`@fuzz.fuzz_with_feedback`, or connect real `@coverage.end()` dumps directly via
-`@fuzz.fuzz_with_coverage_dumps(target, read_dump, package_name)`. Inputs
-discovering novel feature IDs are automatically promoted to the deduplicated
-corpus, and discovered failures are shrunk while preserving both
-`original_input` and `minimized_input` with their SHA-256 digests.
+## Differential Fuzzing CLI & `examples/diff-sum` Walkthrough
+
+The Node.js host CLI (`cli/main.mjs`, Node.js 20+) drives the compiled Pure
+MoonBit `Campaign` bridge against process-isolated Protocol v1 external oracles,
+stores verified artifacts under `.moon-fuzz/<target_id>/`, generates standalone
+MoonBit regression tests from project templates, and verifies cross-target
+consistency across `js`, `wasm`, and `wasm-gc`.
+
+### Commands
+
+```sh
+npm run build:bridge
+node cli/main.mjs init
+node cli/main.mjs list --config examples/diff-sum/moon-fuzz.json
+node cli/main.mjs diff sum --config examples/diff-sum/moon-fuzz.json --seed 2026 --iterations 100
+node cli/main.mjs replay sum --config examples/diff-sum/moon-fuzz.json --run <RUN> --finding <ID> --input both
+node cli/main.mjs regression generate sum --config examples/diff-sum/moon-fuzz.json --run <RUN> --finding <ID> --out <DIR>
+node cli/main.mjs cross sum --config examples/diff-sum/moon-fuzz.json --targets js,wasm,wasm-gc --run <RUN>
+node cli/main.mjs run sum --config examples/diff-sum/moon-fuzz.json --resume <RUN>
+```
+
+### Exit codes
+
+Priority order: `2 > 1 > 3 > 0`.
+
+- `0`: completed with no confirmed diff (or regression test generated / replay resolved)
+- `1`: confirmed differential mismatch or cross-target divergence detected
+- `2`: configuration, protocol, integrity, or execution/infrastructure error
+- `3`: flaky findings only or zero comparable cases
+
+### End-to-End Verification (`examples/diff-sum`)
+
+`examples/diff-sum` demonstrates the complete M01–M05 workflow on a 2-byte
+unsigned sum reference vs. an 8-bit truncating candidate:
+
+1. Evaluates seeds `0102` and `ffff`, detects `510` vs. `254` (`property_id=sum.u8`, `kind=value_mismatch`, `rule_id=exact-v1`), confirms 2x, shrinks deterministically to `01ff` (`256` vs. `0`), and verifies 2x.
+2. Replays both original (`ffff`) and minimized (`01ff`) inputs in fresh processes.
+3. Generates a standalone `moon test` from `examples/diff-sum/regression.mbt.tmpl`, verifying it fails on the assertion in the buggy implementation and passes once fixed.
+4. Runs the fixed input set across `js`, `wasm`, and `wasm-gc` and verifies pairwise agreement (plus single-backend divergence pinpointing).
+
+Run the full automated suite:
+
+```sh
+npm run build:bridge
+npm test
+npm run test:e2e
+```
 
 ## P0 Node.js Runner & Experimental JS Coverage
 
 The `poc/` directory retains the early P0 experiment that runs one supplied
-input against one JS target in a fresh Node.js process. It separates target
-output from control messages, enforces startup and execution deadlines, saves
-failing inputs and diagnostic metadata, and includes an experimental adapter for
-MoonBit JS probe coverage.
+input against one JS target in a fresh Node.js process.
 
 ### Prerequisites (P0 Node.js Runner)
 
@@ -80,49 +123,6 @@ MoonBit JS probe coverage.
   export PATH="$HOME/.moon/bin:$PATH"
   ```
 
-### Run the P0
-
-The target is a CommonJS module exporting a synchronous `fuzz_one(Uint8Array)`
-function. Return `0` for pass, `1` for reject, and `2` for a property failure.
-Thrown errors, abnormal process exits, and execution timeouts are recorded as
-findings. Invalid exports or return values and startup failures are infrastructure
-errors.
-
-```sh
-printf '\002' > /tmp/moon-fuzz-input
-node poc/cli.mjs run --module fixtures/target.cjs --input /tmp/moon-fuzz-input --out fuzz/artifacts/p0
-```
-
-Options: `--timeout` (execution milliseconds, default 1000),
-`--startup-timeout` (milliseconds, default 5000), `--coverage-timeout`
-(milliseconds, default 1000), `--guidance` (`none` by default or `coverage`),
-`--coverage-package` (exact MoonBit package name), and `--out` (default
-`fuzz/artifacts/p0`).
-
-### MoonBit JS target (P0)
-
-```sh
-cd examples/moonbit
-moon build --target js
-```
-
-The artifact is `examples/moonbit/_build/js/debug/build/target/target.js`.
-From the repository root:
-
-```sh
-printf '!' > /tmp/moon-fuzz-input
-node poc/cli.mjs run --module examples/moonbit/_build/js/debug/build/target/target.js --input /tmp/moon-fuzz-input
-```
-
-### Experimental JS coverage (P0)
-
-```sh
-cd examples/moonbit
-moon build --target js --enable-coverage
-cd ../..
-node poc/cli.mjs run --module examples/moonbit/_build/js/debug/build/driver/driver.js --input /tmp/moon-fuzz-input --guidance coverage --coverage-package f4ah6o/moon-fuzz-p0-example/target
-```
-
 ### P0 Tests
 
 ```sh
@@ -133,4 +133,5 @@ npm run test:moonbit
 ## Implementation planning
 
 The repository-local [implementation roadmap](issues/open/20261029-js-fuzzing-roadmap.md)
-tracks open research and design issues.
+tracks historical P0 research issues alongside the M01–M05 Pure MoonBit v1
+implementation mapping.

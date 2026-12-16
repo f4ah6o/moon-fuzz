@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --test test/runner.test.mjs test/coverage.test.mjs",
+    "build:bridge": "moon build --target js",
+    "test": "node --test test/runner.test.mjs test/coverage.test.mjs test/campaign-cli.test.mjs",
+    "test:e2e": "node --test test/e2e-diff-sum.test.mjs",
     "test:moonbit": "node scripts/build-moonbit.mjs && node --test test/moonbit.test.mjs test/coverage-moonbit.test.mjs"
   },
   "engines": { "node": ">=20" }
