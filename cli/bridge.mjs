@@ -82,11 +82,64 @@ function wrapBridge(mod) {
         ),
       );
     },
+    compareOutcomesWithConfig(refOutcome, candOutcome, comparatorConfig) {
+      return unwrap(
+        mod.compare_outcomes_with_config_json(
+          JSON.stringify(refOutcome),
+          JSON.stringify(candOutcome),
+          JSON.stringify(comparatorConfig),
+        ),
+      );
+    },
+    comparatorDigest(comparatorConfig) {
+      return unwrap(
+        mod.comparator_digest_json(JSON.stringify(comparatorConfig)),
+      );
+    },
     findingId(keyObj) {
       return unwrap(mod.finding_id_json(JSON.stringify(keyObj)));
     },
     sha256HexFromHex(inputHex) {
       return unwrap(mod.sha256_hex_from_hex(inputHex));
+    },
+    generateWire(genConfig, choicesHex) {
+      return unwrap(
+        mod.generate_wire_json(JSON.stringify(genConfig), choicesHex),
+      );
+    },
+    exprShrinkCandidates(wireHex) {
+      return unwrap(mod.expr_shrink_candidates_json(wireHex));
+    },
+    exprParseAndEval(wireHex) {
+      return unwrap(mod.expr_parse_eval_json(wireHex));
+    },
+    exprMutate(wireHex, seedStr) {
+      return unwrap(mod.expr_mutate_json(wireHex, String(seedStr)));
+    },
+    multiCampaignNew(configObj) {
+      return unwrap(mod.multi_campaign_new(JSON.stringify(configObj))).handle;
+    },
+    multiCampaignNext(handle) {
+      return unwrap(mod.multi_campaign_next(handle));
+    },
+    multiCampaignSubmit(handle, caseId, resultObj) {
+      return unwrap(
+        mod.multi_campaign_submit(handle, caseId, JSON.stringify(resultObj)),
+      );
+    },
+    multiCampaignSnapshot(handle) {
+      return unwrap(mod.multi_campaign_snapshot(handle));
+    },
+    multiCampaignRestore(snapshotObj, expectedIdentity) {
+      return unwrap(
+        mod.multi_campaign_restore(JSON.stringify(snapshotObj), expectedIdentity),
+      ).handle;
+    },
+    multiCampaignSummary(handle) {
+      return unwrap(mod.multi_campaign_summary(handle));
+    },
+    multiCampaignDrop(handle) {
+      return unwrap(mod.multi_campaign_drop(handle));
     },
   };
 }

@@ -9,11 +9,12 @@ import {
   resolveRunOptions,
 } from "./config.mjs";
 import { runCrossTarget } from "./cross.mjs";
+import { runMultiCampaign } from "./multi.mjs";
 import { generateRegression } from "./regression.mjs";
 import { replayFinding, runCampaign } from "./runner.mjs";
 import { SCHEMA_VERSION, writeJsonAtomic } from "./store.mjs";
 
-const GLOBAL_OPTIONS = new Set([
+const VALUE_OPTIONS = new Set([
   "--config",
   "--out",
   "--store",
@@ -33,7 +34,10 @@ const GLOBAL_OPTIONS = new Set([
   "--inputs",
   "--checkpoint-every",
   "--fault-inject-target",
+  "--scheduler",
 ]);
+
+const BOOLEAN_OPTIONS = new Set(["--allow-comparator-change"]);
 
 export function parseArgs(argv) {
   const positionals = [];
@@ -41,7 +45,11 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const tok = argv[i];
     if (tok.startsWith("--")) {
-      if (!GLOBAL_OPTIONS.has(tok)) {
+      if (BOOLEAN_OPTIONS.has(tok)) {
+        flags[tok.slice(2)] = true;
+        continue;
+      }
+      if (!VALUE_OPTIONS.has(tok)) {
         throw new Error(`Unknown option: ${tok}`);
       }
       const next = argv[i + 1];
@@ -122,7 +130,8 @@ export async function runCli(argv) {
           "  list",
           "  diff <target> [--seed N] [--iterations N] [--resume RUN] [--out DIR]",
           "  run <target> [--seed N] [--iterations N] [--resume RUN] [--out DIR]",
-          "  replay <target> --run RUN --finding ID [--input original|minimized|both]",
+          "  multi <target> [--scheduler uniform-v1|balanced-v1] [--seed N] [--iterations N] [--resume RUN] [--out DIR]",
+          "  replay <target> --run RUN --finding ID [--input original|minimized|both] [--allow-comparator-change]",
           "  regression generate <target> --run RUN --finding ID --out DIR",
           "  cross <target> --targets js,wasm,wasm-gc [--run RUN] [--inputs HEX,...]",
         ].join("\n"),
@@ -143,6 +152,7 @@ export async function runCli(argv) {
         mode: t.mode || "diff",
         property_id: t.property_id || `${t.id}.default`,
         comparator: t.comparator || "exact-v1",
+        generator: t.generator || "bytes-v1",
       }));
       console.log(JSON.stringify({ targets: list }, null, 2));
       return 0;
@@ -184,6 +194,43 @@ export async function runCli(argv) {
       return res.exitCode;
     }
 
+    if (cmd === "multi") {
+      const targetId = positionals[1];
+      if (!targetId) {
+        throw new Error("multi requires a <target> argument");
+      }
+      const config = loadConfigFile(configPath);
+      const target = findTargetConfig(config, targetId);
+      const resolved = resolveRunOptions(
+        target,
+        {
+          seed: flags.seed,
+          iterations: flags.iterations,
+          maxInputLen: flags["max-input-len"],
+          maxMutations: flags["max-mutations"],
+          shrinkBudget: flags["shrink-budget"],
+          maxFindings: flags["max-findings"],
+          confirmRuns: flags["confirm-runs"],
+          timeoutMs: flags.timeout,
+          scheduler: flags.scheduler,
+        },
+        config.dir,
+      );
+      const res = await runMultiCampaign({
+        target,
+        resolved,
+        baseDir: config.dir,
+        storeBaseDir,
+        runId: flags.run || null,
+        resumeRunId: flags.resume || null,
+        checkpointEvery: flags["checkpoint-every"]
+          ? Number(flags["checkpoint-every"])
+          : 50,
+      });
+      console.log(JSON.stringify(res.report, null, 2));
+      return res.exitCode;
+    }
+
     if (cmd === "replay") {
       const targetId = positionals[1];
       if (!targetId || !flags.run || !flags.finding) {
@@ -202,6 +249,7 @@ export async function runCli(argv) {
         runId: flags.run,
         findingId: flags.finding,
         inputMode: flags.input || "both",
+        allowComparatorChange: Boolean(flags["allow-comparator-change"]),
       });
       console.log(JSON.stringify(res, null, 2));
       return res.exitCode;
@@ -210,7 +258,13 @@ export async function runCli(argv) {
     if (cmd === "regression") {
       const sub = positionals[1];
       const targetId = positionals[2];
-      if (sub !== "generate" || !targetId || !flags.run || !flags.finding || !flags.out) {
+      if (
+        sub !== "generate" ||
+        !targetId ||
+        !flags.run ||
+        !flags.finding ||
+        !flags.out
+      ) {
         throw new Error(
           "Usage: regression generate <target> --run <RUN> --finding <ID> --out <DIR>",
         );
