@@ -130,8 +130,19 @@ npm test
 npm run test:moonbit
 ```
 
+## Publishing to Mooncakes
+
+Maintainers can run **Publish to Mooncakes** from GitHub Actions on `main`.
+Configure the `MOONCAKES_CREDENTIALS` Actions secret with the Mooncakes
+credentials JSON. The workflow needs permission to push version bumps to `main`.
+
+Choose `none` to publish the version in `moon.mod`, including a retry after
+a successful version commit. The default `patch`, or `minor` or `major`,
+increments the version, runs checks and tests, then pushes the version
+commit before publishing. The Node.js CLI and examples stay in the repository.
+
 ## Implementation planning
 
-The repository-local [implementation roadmap](issues/open/20261029-js-fuzzing-roadmap.md)
+The repository-local [implementation roadmap](https://github.com/f4ah6o/moon-fuzz/blob/main/issues/open/20261029-js-fuzzing-roadmap.md)
 tracks historical P0 research issues alongside the M01–M05 Pure MoonBit v1
 implementation mapping.

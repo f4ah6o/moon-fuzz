@@ -1,0 +1,81 @@
+name: Publish to Mooncakes
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version increment (none retries the current version)
+        type: choice
+        default: patch
+        options: [patch, minor, major, none]
+
+permissions:
+  contents: write
+
+concurrency: publish-mooncakes
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare release version
+        env:
+          BUMP: ${{ inputs.bump }}
+          HAS_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS != '' }}
+        run: |
+          if [[ "$HAS_CREDENTIALS" != true ]]; then
+            echo "::error::Set the MOONCAKES_CREDENTIALS Actions secret."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          path = Path("moon.mod")
+          source = path.read_text()
+          match = re.search(r'^version = "(\d+)\.(\d+)\.(\d+)"$', source, re.M)
+          if not match:
+              raise SystemExit("Expected a major.minor.patch version in moon.mod")
+          parts = list(map(int, match.groups()))
+          bump = os.environ["BUMP"]
+          if bump != "none":
+              index = ["major", "minor", "patch"].index(bump)
+              parts[index] += 1
+              parts[index+1:] = [0] * (2-index)
+              version = ".".join(map(str, parts))
+              path.write_text(source[:match.start(1)] + version + source[match.end(3):])
+              print(f"Preparing {version}")
+          PY
+      - uses: hustcer/setup-moonbit@1522f9aef02a8ca0187dfc00a41f5dd6b16750f7 # v1.23
+        with:
+          version: 1.0.0-rc1+3c0520448
+          core-version: 1.0.0-rc1+3c0520448
+      - name: Verify module
+        run: |
+          moon update
+          moon check --deny-warn
+          moon test --target wasm-gc
+          moon test --target wasm
+          moon test --target js
+          moon package
+      - name: Commit verified version
+        if: inputs.bump != 'none'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Bump Mooncakes $(grep '^version =' moon.mod)" -- moon.mod
+          git push origin HEAD:main
+      - name: Publish f4ah6o/moon-fuzz
+        env:
+          MOONCAKES_CREDENTIALS: ${{ secrets.MOONCAKES_CREDENTIALS }}
+        run: |
+          : "${MOONCAKES_CREDENTIALS:?Set the MOONCAKES_CREDENTIALS Actions secret}"
+          credentials="${MOON_HOME:-$HOME/.moon}/credentials.json"
+          umask 077
+          trap 'rm -f "$credentials"' EXIT
+          printf '%s' "$MOONCAKES_CREDENTIALS" > "$credentials"
+          unset MOONCAKES_CREDENTIALS
+          moon publish
