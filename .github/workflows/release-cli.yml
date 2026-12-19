@@ -29,7 +29,8 @@ jobs:
           moon update
           bash scripts/build-cli.sh
           cp _build/bin/moon-fuzz "$RUNNER_TEMP/moon-fuzz"
-          "$RUNNER_TEMP/moon-fuzz" --help
+          ln -s "$RUNNER_TEMP/moon-fuzz" "$RUNNER_TEMP/linked-cli"
+          "$RUNNER_TEMP/linked-cli" --help | grep 'Usage: moon-fuzz'
           MOON_FUZZ_BIN="$RUNNER_TEMP/moon-fuzz" npm run test:e2e
       - name: Publish moon-binstall assets
         env:

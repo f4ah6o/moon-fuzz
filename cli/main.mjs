@@ -273,9 +273,8 @@ export async function runCli(argv) {
 }
 
 const isMain =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) ===
-    fileURLToPath(import.meta.url);
+  (typeof MOON_FUZZ_BUNDLED !== "undefined" && MOON_FUZZ_BUNDLED) ||
+  (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
 
 if (isMain) {
   runCli(process.argv.slice(2)).then((code) => {
