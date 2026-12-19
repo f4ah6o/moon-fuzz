@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import {
@@ -99,6 +100,7 @@ function cmdInit(configPath) {
 }
 
 export async function runCli(argv) {
+  if (argv.length === 1 && ["--help", "-h"].includes(argv[0])) argv = ["help"];
   let parsed;
   try {
     parsed = parseArgs(argv);
@@ -116,7 +118,7 @@ export async function runCli(argv) {
     if (!cmd || cmd === "help") {
       console.log(
         [
-          "Usage: node cli/main.mjs <command> [args] [options]",
+          "Usage: moon-fuzz <command> [args] [options]",
           "Commands:",
           "  init",
           "  list",
@@ -273,7 +275,7 @@ export async function runCli(argv) {
 const isMain =
   process.argv[1] &&
   path.resolve(process.argv[1]) ===
-    path.resolve(new URL(import.meta.url).pathname);
+    fileURLToPath(import.meta.url);
 
 if (isMain) {
   runCli(process.argv.slice(2)).then((code) => {

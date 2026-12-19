@@ -14,12 +14,15 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
-const CLI_MAIN = path.join(REPO_ROOT, "cli/main.mjs");
+const CLI = process.env.MOON_FUZZ_BIN
+  ? [process.env.MOON_FUZZ_BIN]
+  : [process.execPath, path.join(REPO_ROOT, "cli/main.mjs")];
 const DIFF_SUM_DIR = path.join(REPO_ROOT, "examples/diff-sum");
 const DIFF_SUM_CFG = path.join(DIFF_SUM_DIR, "moon-fuzz.json");
 
 function runNodeCli(args) {
-  const res = spawnSync(process.execPath, [CLI_MAIN, ...args], {
+  const [command, ...prefix] = CLI;
+  const res = spawnSync(command, [...prefix, ...args], {
     cwd: REPO_ROOT,
     encoding: "utf8",
   });

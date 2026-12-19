@@ -67,7 +67,27 @@ stores verified artifacts under `.moon-fuzz/<target_id>/`, generates standalone
 MoonBit regression tests from project templates, and verifies cross-target
 consistency across `js`, `wasm`, and `wasm-gc`.
 
-### Commands
+### Install the CLI
+
+With Node.js 20+ and [moon-binstall](https://github.com/f4ah6o/moon-binstall)
+on macOS or Linux (arm64 or x86_64), run:
+
+```sh
+moon binstall f4ah6o/moon-fuzz
+moon-fuzz --help
+moon fuzz list --config moon-fuzz.json
+```
+
+The executable includes the compiled MoonBit bridge. Use `moon-fuzz` or
+`moon fuzz` in place of `node cli/main.mjs` below. Run `moon-fuzz init` to
+create a starter config and replace its example paths with your own oracles
+and templates. The `cross` command also requires the MoonBit toolchain.
+
+Maintainers can run **Release CLI** on `main` to create a GitHub Release
+tagged with the current `moon.mod` version after testing the bundled CLI.
+Run this once per version, separately from publishing the library.
+
+### Commands from a checkout
 
 ```sh
 npm run build:bridge
@@ -139,7 +159,7 @@ credentials JSON. The workflow needs permission to push version bumps to `main`.
 Choose `none` to publish the version in `moon.mod`, including a retry after
 a successful version commit. The default `patch`, or `minor` or `major`,
 increments the version, runs checks and tests, then pushes the version
-commit before publishing. The Node.js CLI and examples stay in the repository.
+commit before publishing. The Mooncakes archive excludes the CLI and examples.
 
 ## Implementation planning
 

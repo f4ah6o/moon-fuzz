@@ -1,0 +1,47 @@
+name: Release CLI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release-cli
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: hustcer/setup-moonbit@1522f9aef02a8ca0187dfc00a41f5dd6b16750f7 # v1.23
+        with:
+          version: 1.0.0-rc1+3c0520448
+          core-version: 1.0.0-rc1+3c0520448
+      - name: Build and test the standalone CLI
+        run: |
+          moon update
+          bash scripts/build-cli.sh
+          cp _build/bin/moon-fuzz "$RUNNER_TEMP/moon-fuzz"
+          "$RUNNER_TEMP/moon-fuzz" --help
+          MOON_FUZZ_BIN="$RUNNER_TEMP/moon-fuzz" npm run test:e2e
+      - name: Publish moon-binstall assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' moon.mod)
+          test -n "$version"
+          # moon-binstall resolves by target even for portable Node executables.
+          for target in {darwin,linux}-{aarch64,x86_64}; do
+            cp "$RUNNER_TEMP/moon-fuzz" "$RUNNER_TEMP/moon-fuzz-$target"
+          done
+          gh release create "v$version" --target "$GITHUB_SHA" \
+            --title "moon-fuzz v$version" \
+            --notes 'Install with moon binstall f4ah6o/moon-fuzz. Requires Node.js 20+. Run moon-fuzz --help to get started.' \
+            "$RUNNER_TEMP"/moon-fuzz-{darwin,linux}-{aarch64,x86_64}

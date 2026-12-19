@@ -21,6 +21,10 @@ function resolveBridgePath() {
 
 export async function loadBridge() {
   if (cachedBridge) return cachedBridge;
+  if (typeof MOON_FUZZ_BUNDLED !== "undefined" && MOON_FUZZ_BUNDLED) {
+    cachedBridge = wrapBridge(await import("../_build/js/release/build/bridge/bridge.js"));
+    return cachedBridge;
+  }
   let bridgePath = resolveBridgePath();
   if (!bridgePath) {
     execFileSync("moon", ["build", "--target", "js"], {
