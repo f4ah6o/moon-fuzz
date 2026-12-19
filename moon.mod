@@ -1,6 +1,6 @@
 name = "f4ah6o/moon-fuzz"
 
-version = "0.1.2"
+version = "0.1.3"
 
 readme = "README.md"
 
