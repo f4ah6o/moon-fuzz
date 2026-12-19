@@ -277,6 +277,10 @@ const isMain =
   (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
 
 if (isMain) {
+  if (Number(process.versions.node.split(".")[0]) < 24) {
+    console.error(`moon-fuzz requires Node.js 24 or later (found ${process.version}).`);
+    process.exit(2);
+  }
   runCli(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   });

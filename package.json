@@ -9,5 +9,5 @@
     "test:e2e": "node --test test/e2e-diff-sum.test.mjs",
     "test:moonbit": "node scripts/build-moonbit.mjs && node --test test/moonbit.test.mjs test/coverage-moonbit.test.mjs"
   },
-  "engines": { "node": ">=20" }
+  "engines": { "node": ">=24" }
 }

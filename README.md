@@ -61,7 +61,7 @@ let typed_report = @fuzz.fuzz_typed(
 
 ## Differential Fuzzing CLI & `examples/diff-sum` Walkthrough
 
-The Node.js host CLI (`cli/main.mjs`, Node.js 20+) drives the compiled Pure
+The Node.js host CLI (`cli/main.mjs`, Node.js 24+) drives the compiled Pure
 MoonBit `Campaign` bridge against process-isolated Protocol v1 external oracles,
 stores verified artifacts under `.moon-fuzz/<target_id>/`, generates standalone
 MoonBit regression tests from project templates, and verifies cross-target
@@ -69,7 +69,7 @@ consistency across `js`, `wasm`, and `wasm-gc`.
 
 ### Install the CLI
 
-With Node.js 20+ and [moon-binstall](https://github.com/f4ah6o/moon-binstall)
+With Node.js 24+ and [moon-binstall](https://github.com/f4ah6o/moon-binstall)
 on macOS or Linux (arm64 or x86_64), run:
 
 ```sh
@@ -134,7 +134,7 @@ input against one JS target in a fresh Node.js process.
 
 ### Prerequisites (P0 Node.js Runner)
 
-- Node.js 20 or later.
+- Node.js 24 or later.
 - For the MoonBit P0 example and acceptance tests (`examples/moonbit`), MoonBit
   toolchain and core `0.10.17+d971670cd` (moon `0.1.20261023`, commit `3778465`):
 
