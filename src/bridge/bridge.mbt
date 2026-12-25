@@ -355,6 +355,7 @@ fn campaign_error_json(err : @campaign.CampaignError) -> String {
 
 ///|
 /// Creates a new `Campaign` from a JSON config string `{ options, seeds_hex, identity }`.
+#export_name("campaign_new")
 pub fn campaign_new(config_json : String) -> String {
   let parsed = try {
     @json.parse(config_json)
@@ -394,6 +395,7 @@ pub fn campaign_new(config_json : String) -> String {
 
 ///|
 /// Advances campaign `handle` by one step.
+#export_name("campaign_next")
 pub fn campaign_next(handle : Int) -> String {
   let camp = match campaigns.get(handle) {
     Some(c) => c
@@ -424,6 +426,7 @@ pub fn campaign_next(handle : Int) -> String {
 
 ///|
 /// Submits a JSON `CaseResult` for `case_id` on campaign `handle`.
+#export_name("campaign_submit")
 pub fn campaign_submit(
   handle : Int,
   case_id : Int,
@@ -469,6 +472,7 @@ pub fn campaign_submit(
 
 ///|
 /// Captures a JSON-serialized `Snapshot` of campaign `handle`.
+#export_name("campaign_snapshot")
 pub fn campaign_snapshot(handle : Int) -> String {
   let camp = match campaigns.get(handle) {
     Some(c) => c
@@ -535,6 +539,7 @@ pub fn campaign_snapshot(handle : Int) -> String {
 
 ///|
 /// Restores a `Campaign` from a JSON snapshot string and verifies `expected_identity`.
+#export_name("campaign_restore")
 pub fn campaign_restore(
   snapshot_json : String,
   expected_identity : String,
@@ -663,6 +668,7 @@ pub fn campaign_restore(
 
 ///|
 /// Returns the current JSON `Summary` of campaign `handle`.
+#export_name("campaign_summary")
 pub fn campaign_summary(handle : Int) -> String {
   match campaigns.get(handle) {
     Some(c) => j_ok(summary_to_json(c.summary()))
@@ -672,6 +678,7 @@ pub fn campaign_summary(handle : Int) -> String {
 
 ///|
 /// Releases campaign `handle` from memory.
+#export_name("campaign_drop")
 pub fn campaign_drop(handle : Int) -> String {
   campaigns.remove(handle)
   j_ok(Json::null())
@@ -756,6 +763,7 @@ fn parse_eval_outcome(obj : Map[String, Json]) -> @compare.EvalOutcome? {
 
 ///|
 /// Compares two protocol-v1 JSON outcomes using Pure MoonBit `@compare.compare_outcomes`.
+#export_name("compare_outcomes_json")
 pub fn compare_outcomes_json(ref_json : String, cand_json : String) -> String {
   let r_parsed = try {
     @json.parse(ref_json)
@@ -811,6 +819,7 @@ pub fn compare_outcomes_json(ref_json : String, cand_json : String) -> String {
 
 ///|
 /// Computes the canonical `finding_id` SHA-256 for a JSON `{ target_id, property_id, kind, rule_id, roles }`.
+#export_name("finding_id_json")
 pub fn finding_id_json(key_json : String) -> String {
   let parsed = try {
     @json.parse(key_json)
@@ -837,6 +846,7 @@ pub fn finding_id_json(key_json : String) -> String {
 
 ///|
 /// Computes the SHA-256 hex digest of a hex-encoded byte buffer using Pure MoonBit `@hash`.
+#export_name("sha256_hex_from_hex")
 pub fn sha256_hex_from_hex(input_hex : String) -> String {
   match hex_to_bytes(input_hex) {
     Some(b) => j_ok(j_str(@hash.sha256_hex(b)))
